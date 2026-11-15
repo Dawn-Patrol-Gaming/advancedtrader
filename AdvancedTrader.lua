@@ -1,0 +1,28 @@
+-- Namespace and shared constants. Loaded first; everything else hangs off AdvancedTrader.
+
+AdvancedTrader = {
+    name = "AdvancedTrader",
+    displayName = "AdvancedTrader",
+    version = "0.1.0",
+    sv = nil, -- saved variables, set in Main.lua
+
+    defaults = {
+        showDealOnResults = true, -- margin label on guild trader search results
+        showProfit = false,       -- show profit in gold instead of margin %
+        prefillListingPrice = true, -- AwesomeGuildStore sell tab: pre-fill the blended price
+    },
+
+    -- Deal levels, same scale as Master Merchant's so the AwesomeGuildStore deal filter ids line up.
+    DEAL_DONT_SHOW = -1,
+    DEAL_OVERPRICED = 0,
+    DEAL_OKAY = 1,
+    DEAL_REASONABLE = 2,
+    DEAL_GOOD = 3,
+    DEAL_GREAT = 4,
+    DEAL_BUYIT = 5,
+}
+
+function AdvancedTrader.Print(fmt, ...)
+    local message = select("#", ...) > 0 and string.format(fmt, ...) or fmt
+    CHAT_ROUTER:AddSystemMessage("|c6EB5FF[AdvancedTrader]|r " .. message)
+end
