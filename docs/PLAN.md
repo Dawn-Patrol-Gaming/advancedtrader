@@ -60,6 +60,12 @@ Move to `live/AddOns_backup_2026-11-15/` (must be **outside** `AddOns/`, since E
 Keep: LibPrice (WritCrafter/LibAlchemy need it; works without MM), EsoTradingHub, TTC, LibEsoHubPrices, AGS. MM is only optional for CraftStore, IIfA, LootLog, AutoCategory, LibSets, HarvestMap, WritCrafter — they fall back.
 Leave SavedVariables files alone (GS*.lua etc. just stop loading). Note: an addon manager (Minion) may try to reinstall MasterMerchant/LibHistoire — untrack them there.
 
+## Phase 1 status (2026-11-19)
+Installed and tested on the main computer: everything passes except **D3** (the Deal Range filter's icon buttons don't draw; the slider does, and no Lua error is logged), and M1 still needs an "Item Sold" mail. D3 is on hold: AwesomeGuildStore is to be replaced too, which would replace this filter.
+
+## AwesomeGuildStore replacement (later, decided 2026-11-19)
+Not folded into phase 1. AGS is about 130 Lua files / 24k lines and hooks the game's trading house UI, the kind of UI objects that break on game updates, so replacing it means owning that maintenance. Gains: no LibHistoire stub, ~10 fewer libraries, and our own deal filter/sort plus WritCrafter's cost-per-voucher filter without borrowed AGS filter IDs. First step when it starts: list everything AGS does and mark each feature Keep / Later / Skip with the user (as done for WritCrafter), then size it; if what's kept is small it can live inside AdvancedTrader.
+
 ## Phase 2 (later) — own-guild averages via Delphi
 Delphi app reads `live/GuildHistory/<...>_<guildId>.dat` (uncompressed big-endian: range table, then events with event ids, timestamps, plain account names; item encoding still to reverse-engineer), stores sales in SQLite with per-guild last-event-id bookmarks, and writes `AddOns/AdvancedTraderData/GuildPrices.lua`; `Price.lua` adds it as a third blend source. A tiny in-game requester (could live in the LibHistoire stub) keeps the trader category gapless. Plan separately once phase 1 is in use.
 
