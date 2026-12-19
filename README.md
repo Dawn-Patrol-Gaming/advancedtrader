@@ -24,7 +24,6 @@ AwesomeGuildStore (which requires LibHistoire) keep loading. See the comment at 
 - `scripts\Deploy.ps1` runs the offline checks and copies the addon and the stub into `AddOns`.
   It never overwrites the real LibHistoire.
 - `luajit scripts/check.lua` and `python -I scripts/check_lua.py` are the offline checks.
-- `docs/PLAN.md` is the design, `docs/TESTING.md` the in-game tests.
 
 ## Credits
 
