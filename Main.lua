@@ -14,6 +14,7 @@ local function OnAddOnLoaded(_, addOnName)
     -- AwesomeGuildStore is an optional dependency, so it has loaded by now if it's installed.
     AT.InitializeAGS()
     AT.InitializeSuggestions()
+    AT.InitializeTooltips()
     AT.InitializeSettings()
 end
 

@@ -17,5 +17,6 @@ Price.lua
 Deal.lua
 Suggest.lua
 AGS.lua
+Tooltip.lua
 Settings.lua
 Main.lua

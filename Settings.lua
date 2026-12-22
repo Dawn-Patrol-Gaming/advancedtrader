@@ -2,13 +2,7 @@
 
 local AT = AdvancedTrader
 
-local function FormatGold(value)
-    if not value then return "-" end
-    if value >= 100 then
-        return ZO_CommaDelimitNumber(zo_round(value))
-    end
-    return string.format("%.2f", AT.RoundPrice(value))
-end
+local FormatGold = AT.FormatGold
 
 local function FormatCount(value)
     return value and tostring(value) or "0"
@@ -77,6 +71,14 @@ function AT.InitializeSettings()
             setFunc = function(value) sv.prefillListingPrice = value end,
             default = defaults.prefillListingPrice,
             requiresReload = false,
+        },
+        {
+            type = "checkbox",
+            name = "Blended price on tooltips",
+            tooltip = "Add a line to item tooltips with the blended price, the number of sales (or listings) behind it, and the value of the whole stack.",
+            getFunc = function() return sv.showTooltipPrice end,
+            setFunc = function(value) sv.showTooltipPrice = value end,
+            default = defaults.showTooltipPrice,
         },
     })
 end

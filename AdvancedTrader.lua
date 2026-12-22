@@ -10,6 +10,7 @@ AdvancedTrader = {
         showDealOnResults = true, -- margin label on guild trader search results
         showProfit = false,       -- show profit in gold instead of margin %
         prefillListingPrice = true, -- AwesomeGuildStore sell tab: pre-fill the blended price
+        showTooltipPrice = true,  -- blended price line on item tooltips
     },
 
     -- Deal levels, same scale as Master Merchant's so the AwesomeGuildStore deal filter ids line up.

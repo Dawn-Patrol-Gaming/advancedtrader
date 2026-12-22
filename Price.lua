@@ -108,3 +108,12 @@ end
 function AT.RoundPrice(price)
     return math.floor(price * 100 + 0.5) / 100
 end
+
+-- Whole gold with thousands separators (the game has no fractional gold); "<1" for a price below
+-- half a gold, so cheap materials don't read as free; "-" for nil.
+function AT.FormatGold(value)
+    if not value then return "-" end
+    local rounded = zo_round(value)
+    if rounded < 1 and value > 0 then return "<1" end
+    return ZO_CommaDelimitNumber(rounded)
+end
