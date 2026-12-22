@@ -80,5 +80,13 @@ function AT.InitializeSettings()
             setFunc = function(value) sv.showTooltipPrice = value end,
             default = defaults.showTooltipPrice,
         },
+        {
+            type = "checkbox",
+            name = "Download missed guild sales",
+            tooltip = "Ask the server, in the background, for guild sales made while you were offline, back to the last time it was complete. Only asks; the sales are never read in game. /athistory shows how far it is.",
+            getFunc = function() return sv.downloadHistory end,
+            setFunc = AT.SetHistoryDownload,
+            default = defaults.downloadHistory,
+        },
     })
 end

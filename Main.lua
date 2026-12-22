@@ -15,6 +15,7 @@ local function OnAddOnLoaded(_, addOnName)
     AT.InitializeAGS()
     AT.InitializeSuggestions()
     AT.InitializeTooltips()
+    AT.InitializeHistory()
     AT.InitializeSettings()
 end
 
