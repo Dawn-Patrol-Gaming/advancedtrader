@@ -13,7 +13,7 @@
 
 local ADDONS = {
     { dir = ".", manifest = "AdvancedTrader.addon", globals = { AdvancedTrader = true },
-      skip = { [".git"] = true, docs = true, scripts = true, tests = true, [".claude"] = true, LibHistoireStub = true } },
+      skip = { [".git"] = true, docs = true, scripts = true, tests = true, [".claude"] = true, client = true, LibHistoireStub = true } },
     { dir = "LibHistoireStub", manifest = "LibHistoire.addon", globals = { LibHistoire = true }, skip = {} },
 }
 

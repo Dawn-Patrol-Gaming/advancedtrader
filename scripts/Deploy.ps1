@@ -83,7 +83,7 @@ if (Test-Path $stubDestination) {
     }
 }
 
-robocopy $source $destination /MIR /XD .git .claude docs scripts tests LibHistoireStub /XF .gitignore .gitattributes *.md /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy $source $destination /MIR /XD .git .claude docs scripts tests client LibHistoireStub /XF .gitignore .gitattributes *.md /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) {
     throw "robocopy failed with exit code $LASTEXITCODE"
 }

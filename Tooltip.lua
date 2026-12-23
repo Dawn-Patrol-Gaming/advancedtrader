@@ -1,19 +1,24 @@
--- One line on item tooltips with the blended price AdvancedTrader uses, e.g.
---   AdvancedTrader: 28.02 gold (14,883 sales)
---   AdvancedTrader: 28.02 gold (14,883 sales), stack of 200: 5,604
--- TTC's and ESO-Hub's own tooltips still show their separate averages; this is the one number
+-- Everything about an item's price in two lines on its tooltip, e.g.
+--   AdvancedTrader: 720 gold, stack of 200: 144,000
+--   TTC 640 to 800, ESO-Hub 700 to 750, your guilds 690 (43 sold)
+-- Meant to replace the blocks TTC and ESO-Hub add themselves, which can be turned off in their
+-- settings. The first line is the one number
 -- deal ratings and listing pre-fill are based on.
 
 local AT = AdvancedTrader
 
 local LABEL_COLOR = "6EB5FF"
 local TEXT_COLOR = "C5C29E"
+local SOURCE_COLOR = "8F8D77"
+
+-- Said only when the price isn't based on a suggested price.
+local BASIS_NOTE = { average = " (sales average)", guild = " (your guilds)", asking = " (asking prices only)" }
 
 local function PriceLine(itemLink, stackCount)
     if not AT.sv.showTooltipPrice then return nil end
-    local price, count, basis = AT.GetReferencePrice(itemLink)
+    local price, _, basis = AT.GetReferencePrice(itemLink)
     if not price then return nil end
-    local text = string.format("%s gold (%s %s)", AT.FormatGold(price), ZO_CommaDelimitNumber(count), basis)
+    local text = string.format("%s gold%s", AT.FormatGold(price), BASIS_NOTE[basis] or "")
     if stackCount and stackCount > 1 then
         text = string.format("%s, stack of %d: %s", text, stackCount, AT.FormatGold(price * stackCount))
     end
@@ -25,6 +30,9 @@ local function AddPriceLine(control, itemLink, stackCount)
     if not line then return end
     ZO_Tooltip_AddDivider(control)
     control:AddLine(line)
+    if AT.sv.showTooltipSources then
+        control:AddLine(string.format("|c%s%s|r", SOURCE_COLOR, AT.DescribeSources(itemLink)))
+    end
 end
 
 local function HookTradingHouse()

@@ -1,1 +1,13 @@
 __pycache__/
+
+# Delphi client
+client/**/Win64/
+client/**/Win32/
+__history/
+__recovery/
+*.local
+*.identcache
+*.dproj.local
+*.~*
+*.stat
+*.dcu

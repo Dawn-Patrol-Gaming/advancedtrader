@@ -9,11 +9,14 @@ AdvancedTrader = {
     defaults = {
         showDealOnResults = true, -- margin label on guild trader search results
         showProfit = false,       -- show profit in gold instead of margin %
-        prefillListingPrice = true, -- AwesomeGuildStore sell tab: pre-fill the blended price
-        showTooltipPrice = true,  -- blended price line on item tooltips
+        prefillListingPrice = true, -- AwesomeGuildStore sell tab: start new items at our price
+        lastPrices = {},          -- per server: copy of AwesomeGuildStore's last listed prices
+        showTooltipPrice = true,  -- price line on item tooltips
+        showTooltipSources = true, -- and what each source says, on a second line
         downloadHistory = true,   -- request guild sales missed while offline (History.lua)
         historyDone = {},         -- per guild: complete up to this time; nothing older is requested
         historyLog = {},          -- how each history request went, for /athistory
+        guildNames = {},          -- the history files only have guild ids; the client reads the names here
     },
 
     -- Deal levels, same scale as Master Merchant's so the AwesomeGuildStore deal filter ids line up.

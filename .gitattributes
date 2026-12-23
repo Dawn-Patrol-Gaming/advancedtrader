@@ -2,3 +2,10 @@
 * text=auto
 
 *.dds binary
+
+*.ico binary
+*.res binary
+*.pas text eol=crlf
+*.dpr text eol=crlf
+*.dproj text eol=crlf
+*.dfm text eol=crlf

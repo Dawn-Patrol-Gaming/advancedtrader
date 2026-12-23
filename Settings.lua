@@ -4,11 +4,7 @@ local AT = AdvancedTrader
 
 local FormatGold = AT.FormatGold
 
-local function FormatCount(value)
-    return value and tostring(value) or "0"
-end
-
--- /atprice <item link>: the blend and what went into it.
+-- /atprice <item link>: the price and what went into it.
 local function PriceCommand(text)
     local itemLink = text and text:match("|H%d:item:[^|]+|h[^|]*|h")
     if not itemLink then
@@ -17,14 +13,18 @@ local function PriceCommand(text)
     end
     local details = AT.GetPriceDetails(itemLink)
     if not details then
-        AT.Print("%s: no TTC or ESO-Hub price", itemLink)
+        AT.Print("%s: no price from TTC, ESO-Hub or your guilds", itemLink)
         return
     end
-    AT.Print("%s: %s gold (%s %s)", itemLink, FormatGold(details.price), FormatCount(details.count), details.basis)
-    AT.Print("  TTC sales %s (%s), listings %s (%s)", FormatGold(details.ttcSale), FormatCount(details.ttcSaleCount),
-        FormatGold(details.ttcListing), FormatCount(details.ttcListingCount))
-    AT.Print("  ESO-Hub sales %s (%s), listings %s (%s)", FormatGold(details.hubSale), FormatCount(details.hubSaleCount),
-        FormatGold(details.hubListing), FormatCount(details.hubListingCount))
+    AT.Print("%s: %s gold (%s)", itemLink, FormatGold(details.price), AT.DescribePrice(itemLink))
+    for _, source in ipairs(details.sources) do
+        AT.Print("  %s: suggested %s, sales average %s (%d), asking %s (%d)", source.name,
+            source.low and FormatGold(source.low) .. " to " .. FormatGold(source.high) or "-",
+            FormatGold(source.sale), source.saleCount, FormatGold(source.asking), source.askingCount)
+    end
+    if details.guild then
+        AT.Print("  Your guilds: %s (%d sold in the last 30 days)", FormatGold(details.guild.price), details.guild.count)
+    end
 end
 
 function AT.InitializeSettings()
@@ -45,12 +45,12 @@ function AT.InitializeSettings()
     LAM:RegisterOptionControls(AT.name .. "Settings", {
         {
             type = "description",
-            text = "Prices are a blend of Tamriel Trade Centre and ESO-Hub sale averages (listing averages when neither has sales), weighted by how many sales each saw. /atprice <item link> shows the numbers.",
+            text = "Prices are the middle of the suggested price range from Tamriel Trade Centre and ESO-Hub, or of their sale averages when neither suggests a price. For items neither has sales of, it's what your own guilds sold them for, as far as the AdvancedTrader client has collected it. Any one of the three is enough. /atprice <item link> shows the numbers.",
         },
         {
             type = "checkbox",
             name = "Deal rating on trader results",
-            tooltip = "Show how far below (or above) the blended price each guild trader result is, coloured by deal rating.",
+            tooltip = "Show how far below (or above) AdvancedTrader's price each guild trader result is, coloured by deal rating.",
             getFunc = function() return sv.showDealOnResults end,
             setFunc = function(value) sv.showDealOnResults = value end,
             default = defaults.showDealOnResults,
@@ -58,7 +58,7 @@ function AT.InitializeSettings()
         {
             type = "checkbox",
             name = "Show profit instead of margin",
-            tooltip = "Show the gold you'd make reselling at the blended price instead of the margin in percent.",
+            tooltip = "Show the gold you'd make reselling at AdvancedTrader's price instead of the margin in percent.",
             getFunc = function() return sv.showProfit end,
             setFunc = function(value) sv.showProfit = value end,
             default = defaults.showProfit,
@@ -66,7 +66,7 @@ function AT.InitializeSettings()
         {
             type = "checkbox",
             name = "Pre-fill listing price",
-            tooltip = "In AwesomeGuildStore's sell tab, start items you haven't listed before at the blended price instead of vendor price x3.",
+            tooltip = "In AwesomeGuildStore's sell tab, start items you haven't listed before at AdvancedTrader's price instead of vendor price x3. Items you have listed before start at your last price. The button above the price sets AdvancedTrader's price at any time.",
             getFunc = function() return sv.prefillListingPrice end,
             setFunc = function(value) sv.prefillListingPrice = value end,
             default = defaults.prefillListingPrice,
@@ -74,11 +74,20 @@ function AT.InitializeSettings()
         },
         {
             type = "checkbox",
-            name = "Blended price on tooltips",
-            tooltip = "Add a line to item tooltips with the blended price, the number of sales (or listings) behind it, and the value of the whole stack.",
+            name = "Price on tooltips",
+            tooltip = "Add a line to item tooltips with AdvancedTrader's price and the value of the whole stack.",
             getFunc = function() return sv.showTooltipPrice end,
             setFunc = function(value) sv.showTooltipPrice = value end,
             default = defaults.showTooltipPrice,
+        },
+        {
+            type = "checkbox",
+            name = "Sources on tooltips",
+            tooltip = "Add a second line with what TTC, ESO-Hub and your own guilds say. With this you can turn off the price blocks TTC and ESO-Hub add to tooltips themselves, in their own settings.",
+            getFunc = function() return sv.showTooltipSources end,
+            setFunc = function(value) sv.showTooltipSources = value end,
+            disabled = function() return not sv.showTooltipPrice end,
+            default = defaults.showTooltipSources,
         },
         {
             type = "checkbox",

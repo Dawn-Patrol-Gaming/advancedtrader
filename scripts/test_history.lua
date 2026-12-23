@@ -41,7 +41,9 @@ function IsUnitInCombat() return env.combat end
 SCENE_MANAGER = { IsShowing = function() return env.windowOpen end }
 
 EVENT_MANAGER = {}
-function EVENT_MANAGER:RegisterForEvent(_, event, callback) env.events[event] = callback end
+function EVENT_MANAGER:RegisterForEvent(name, event, callback)
+    if name:find("Names$") then env.saveNames = callback else env.events[event] = callback end
+end
 function EVENT_MANAGER:RegisterForUpdate(name, interval, callback)
     env.updates[name] = { interval = interval / 1000, nextAt = env.now + interval / 1000, callback = callback }
 end
@@ -161,7 +163,7 @@ local function Login()
         local line = select("#", ...) > 0 and string.format(fmt, ...) or fmt
         AdvancedTrader.lines[#AdvancedTrader.lines + 1] = line
     end
-    savedVariables = savedVariables or { downloadHistory = true, historyDone = {}, historyLog = {} }
+    savedVariables = savedVariables or { downloadHistory = true, historyDone = {}, historyLog = {}, guildNames = {} }
     AdvancedTrader.sv = savedVariables
     env.events, env.updates, env.later = {}, {}, {}
     assert(loadfile("History.lua"))()
@@ -226,6 +228,8 @@ Check("one day offline: one request per guild, then stops", env.sent == 2 and Is
 Check("no request before the login delay", savedVariables.historyLog[1].time >= T0 + 15)
 Check("cooldown is measured", savedVariables.historyLog[2].refusals > 0
     and math.abs(savedVariables.historyLog[2].waited - COOLDOWN) <= 6, savedVariables.historyLog[2].waited .. " s")
+env.saveNames()
+Check("guild names saved for the client", savedVariables.guildNames["NA Megaserver:2"] == "Guild 2")
 SLASH_COMMANDS["/athistory"]()
 print("      " .. table.concat(AdvancedTrader.lines, "\n      "))
 

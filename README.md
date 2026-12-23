@@ -3,18 +3,30 @@
 An Elder Scrolls Online addon that replaces Master Merchant's trading features with prices from
 **Tamriel Trade Centre** and **ESO-Hub**, so no guild history has to be downloaded:
 
-- **Deal rating** on guild trader search results: margin (or profit) against the blended price,
+- **Deal rating** on guild trader search results: margin (or profit) against AdvancedTrader's price,
   coloured from red (overpriced) to gold (buy it!).
 - **AwesomeGuildStore** deal range filter and "Deal Percent" sort order.
-- **Listing price pre-fill** in AwesomeGuildStore's sell tab for items you haven't listed before.
-- `/atprice <item link>` shows the blended price and what went into it.
+- **Listing price** in AwesomeGuildStore's sell tab: starts at the price you last asked, or at
+  AdvancedTrader's price for items you haven't listed before. A button sets that price at any time.
+- `/atprice <item link>` shows the price and what went into it.
 - **Missed guild sales** are requested in the background, from now back to the last time the history
   was complete. The addon only asks; it never reads the sales. `/athistory` shows the progress,
   `/athistory full` goes back over the whole 30 days the server keeps.
 
-The blended price is the mean of TTC's and ESO-Hub's sale averages, weighted by how many sales each
-saw; listing averages are used when neither has sales. Average prices themselves are shown by the
-TTC and ESO-Hub tooltips. Keep both up to date with their desktop clients.
+The price is the middle of the suggested price range, averaged over TTC and ESO-Hub when both have
+one. Without a suggested price it is the sale average, and without sales the average asking price.
+Either site is enough. Keep them up to date with their desktop clients.
+
+## Client
+
+`client/` is a small Windows tray program (Delphi 13) that does the heavy work outside the game: it
+reads the game's guild history files whenever the game saves them, keeps every guild sale once in its
+own database, and writes the average prices as the addon `AdvancedTraderData`, which AdvancedTrader
+uses for items TTC and ESO-Hub have no sales of. It only reads the game's files. Other players' names
+are not stored.
+
+The Log page shows what it does; Options has a verbose switch. `client\build.cmd` builds it and runs
+its tests (needs UniDAC, OptionsComponentv2 and common_delphi_units).
 
 ## LibHistoire stub
 
@@ -27,7 +39,8 @@ AwesomeGuildStore (which requires LibHistoire) keep loading. See the comment at 
 - `scripts\Deploy.ps1` runs the offline checks and copies the addon and the stub into `AddOns`.
   It never overwrites the real LibHistoire.
 - `luajit scripts/check.lua` and `python -I scripts/check_lua.py` are the offline checks.
-- `luajit scripts/test_history.lua` runs the history requester against a simulated server.
+- `luajit scripts/test_history.lua` runs the history requester against a simulated server, and
+  `luajit scripts/test_price.lua` checks the price order and the sell tab.
 
 ## Credits
 

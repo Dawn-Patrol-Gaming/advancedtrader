@@ -9,7 +9,7 @@
 ## Version: 0.1.0
 ## AddOnVersion: 100
 ## APIVersion: 101051 101052
-## OptionalDependsOn: TamrielTradeCentre LibEsoHubPrices AwesomeGuildStore LibAddonMenu-2.0
+## OptionalDependsOn: AdvancedTraderData TamrielTradeCentre LibEsoHubPrices AwesomeGuildStore LibAddonMenu-2.0
 ## SavedVariables: AdvancedTraderVars
 
 AdvancedTrader.lua

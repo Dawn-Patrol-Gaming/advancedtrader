@@ -1,7 +1,7 @@
 -- Deal rating for guild trader search results.
 --
 -- The rating tiers are Master Merchant's DealCalculator (MasterMerchant_DealCalc.lua, BSD-3-Clause,
--- see LICENSES/), with our blended reference price in place of MM's own sales average. The label on
+-- see LICENSES/), with our reference price in place of MM's own sales average. The label on
 -- each result row follows MM's AddBuyingAdvice hook on TRADING_HOUSE.searchResultsList.
 
 local AT = AdvancedTrader

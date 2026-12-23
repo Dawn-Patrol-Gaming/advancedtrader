@@ -1,0 +1,162 @@
+-- Offline test of Price.lua and Suggest.lua with made-up TTC, ESO-Hub and sell tab data:
+--   luajit scripts/test_price.lua          (from the repo root)
+
+local failures = 0
+local function Check(what, got, want)
+    local ok = got == want or (type(got) == "number" and type(want) == "number" and math.abs(got - want) < 0.006)
+    if not ok then failures = failures + 1 end
+    print(string.format("%s  %s%s", ok and "ok  " or "FAIL", what,
+        ok and "" or string.format(" (got %s, expected %s)", tostring(got), tostring(want))))
+end
+
+function zo_round(value) return math.floor(value + 0.5) end
+function ZO_CommaDelimitNumber(value) return tostring(value) end
+function GetWorldName() return "NA Megaserver" end
+RIGHT, LEFT, TOPRIGHT, DL_OVERLAY, EVENT_CLOSE_TRADING_HOUSE = 1, 2, 3, 4, 5
+
+local ttc, hub = {}, {}
+local function LoadPrices(withTTC, withHub)
+    AdvancedTrader = { name = "AdvancedTrader", sv = { prefillListingPrice = true, lastPrices = {} } }
+    TamrielTradeCentrePrice = withTTC and { GetPriceInfo = function(_, link) return ttc[link] end } or nil
+    LibEsoHubPrices = withHub and { GetItemPriceData = function(link) return hub[link] end } or nil
+    assert(loadfile("Price.lua"))()
+    return AdvancedTrader.GetReferencePrice
+end
+
+-- Price order ----------------------------------------------------------------------------------
+ttc.both = { SuggestedPrice = 80, SaleAvg = 500, SaleEntryCount = 10, Avg = 900, EntryCount = 50 }
+hub.both = { suggestedSalesPriceMin = 100, suggestedSalesPriceMax = 120, suggestedListingPriceMin = 700,
+    suggestedListingPriceMax = 800, averageSales = 500, numberOfSales = 9000, averageListing = 900, numberOfListings = 9 }
+ttc.ttcOnlySuggests = { SuggestedPrice = 80, SaleAvg = 100, SaleEntryCount = 10 }
+hub.ttcOnlySuggests = { averageSales = 300, numberOfSales = 9000 }
+hub.askingRange = { suggestedListingPriceMin = 40, suggestedListingPriceMax = 60, averageSales = 300, numberOfSales = 3 }
+ttc.averages = { SaleAvg = 100, SaleEntryCount = 1, Avg = 900, EntryCount = 5 }
+hub.averages = { averageSales = 200, numberOfSales = 9999, averageListing = 900, numberOfListings = 5 }
+ttc.oneAverage = { Avg = 900, EntryCount = 5 }
+hub.oneAverage = { averageSales = 200, numberOfSales = 4, averageListing = 700, numberOfListings = 5 }
+ttc.asking = { Avg = 900, EntryCount = 5 }
+hub.asking = { averageListing = 700, numberOfListings = 7 }
+hub.zero = { averageSales = 0, numberOfSales = 0, averageListing = 0, numberOfListings = 0 }
+
+local Price = LoadPrices(true, true)
+Check("both suggest: middle of the two range middles", Price("both"), (90 + 110) / 2)
+Check("  basis", select(3, Price("both")), "suggested")
+Check("  count is all known sales", select(2, Price("both")), 9010)
+Check("only TTC suggests: ESO-Hub's average stays out", Price("ttcOnlySuggests"), 90)
+Check("ESO-Hub suggests from asking prices only", Price("askingRange"), 50)
+Check("no suggestion: plain middle of the sale averages", Price("averages"), 150)
+Check("  basis", select(3, Price("averages")), "average")
+Check("one sale average beats asking prices", Price("oneAverage"), 200)
+Check("asking prices only", Price("asking"), 800)
+Check("  count is listings", AdvancedTrader.DescribePrice("asking"), "average asking price, 12 listings")
+Check("zeros are no price", Price("zero"), nil)
+Check("unknown item", Price("nothing"), nil)
+Check("empty link", Price(""), nil)
+Check("description", AdvancedTrader.DescribePrice("both"), "suggested price, 9010 sales")
+
+-- Guild sales ----------------------------------------------------------------------------------
+local TAIL = ":0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"
+local function Link(item) return "|H1:item:" .. item .. TAIL .. "|h|h" end
+AdvancedTraderData = { guild = { ["71198:30:1"] = "45.5;57", ["500:363:50"] = "900;3", ["600:30:1"] = "7;2", ["600:31:1"] = "9;2",
+    ["119680:5:1:49:188:4:161:11:59:72000"] = "2000;4", ["76827:308:50:0:0:0:0:0:0:197376"] = "200;9" } }
+ttc[Link("71198:30:1")] = { Avg = 90, EntryCount = 8 }
+hub[Link("500:363:50")] = { averageSales = 700, numberOfSales = 2 }
+Price = LoadPrices(true, true)
+Check("guild sales before asking prices", Price(Link("71198:30:1")), 45.5)
+Check("  basis", AdvancedTrader.DescribePrice(Link("71198:30:1")), "your guilds, 57 sales")
+Check("  sources line", AdvancedTrader.DescribeSources(Link("71198:30:1")), "TTC asking 90, your guilds 46 (57 sold)")
+Check("a site's sale average before guild sales", Price(Link("500:363:50")), 700)
+Check("  sources line", AdvancedTrader.DescribeSources(Link("500:363:50")), "ESO-Hub average 700, your guilds 900 (3 sold)")
+Check("both suggest: sources line", AdvancedTrader.DescribeSources("both"), "TTC 80 to 100, ESO-Hub 100 to 120")
+Check("craft bag link without subtype and level", Price(Link("71198:0:0")), 45.5)
+Check("  not when the item exists in two qualities", Price(Link("600:0:0")), nil)
+Check("  not for another level of gear", Price(Link("500:360:50")), nil)
+Check("master writ", Price("|H1:item:119680:5:1:0:0:0:49:188:4:161:11:59:0:0:0:0:0:0:0:0:72000|h|h"), 2000)
+Check("another master writ of the same kind", Price("|H1:item:119680:5:1:0:0:0:50:188:4:161:11:59:0:0:0:0:0:0:0:0:72000|h|h"), nil)
+Check("potion", Price("|H1:item:76827:308:50:0:0:0:0:0:0:0:0:0:0:0:0:36:1:0:0:0:197376|h|h"), 200)
+Check("enchanted gear is found by its base item", Price("|H1:item:500:363:50:45870:359:50:0:0:0:0:0:0:0:0:0:5:0:0:0:10000:0|h|h"), 900)
+Check("two quality levels each have their price", Price(Link("600:31:1")), 9)
+Price = LoadPrices(false, false)
+Check("guild sales alone", Price(Link("71198:30:1")), 45.5)
+AdvancedTraderData = nil
+
+Price = LoadPrices(true, false)
+Check("TTC alone", Price("both"), 90)
+Price = LoadPrices(false, true)
+Check("ESO-Hub alone", Price("both"), 110)
+Price = LoadPrices(false, false)
+Check("neither installed", Price("both"), nil)
+
+-- Sell tab -------------------------------------------------------------------------------------
+local hook, setupCallback, closeCallback, buttonCount
+local function Control(children)
+    return { ClearAnchors = function() end, SetDrawLayer = function() end,
+        SetAnchor = function(self, _, neighbour) self.anchoredTo = neighbour end,
+        GetNamedChild = function(_, name) return children and children[name] end }
+end
+local lastButton = Control()
+local function NewSellTab(lastPrices)
+    LoadPrices(true, true)
+    buttonCount = 0
+    AwesomeGuildStore = {
+        callback = { AFTER_INITIAL_SETUP = "setup" },
+        RegisterCallback = function(_, _, callback) setupCallback = callback end,
+        class = {
+            SellTabWrapper = { SetPendingItem = function() end },
+            ToggleButton = { New = function()
+                buttonCount = buttonCount + 1
+                return { control = Control(), SetTooltipText = function(self, text) self.text = text end }
+            end },
+        },
+    }
+    SecurePostHook = function(_, _, callback) hook = callback end
+    EVENT_MANAGER = { RegisterForEvent = function(_, _, _, callback) closeCallback = callback end }
+    assert(loadfile("Suggest.lua"))()
+    AdvancedTrader.InitializeSuggestions()
+    return {
+        lastSoldPricePerUnit = lastPrices, priceButtonContainer = Control({ LastSellPriceButton = lastButton }),
+        ppuSlider = { SetMinMax = function(self, _, max) self.max = max end },
+        SetUnitPrice = function(self, price) self.currentPricePerUnit = price end,
+    }
+end
+local function Pick(tab, link, id, count, vouchers)
+    tab.pendingItemLink, tab.pendingItemIdentifier, tab.pendingStackCount = link, id, count
+    tab.isMasterWrit = vouchers ~= nil
+    tab.currentStackCount = vouchers or count
+    tab.currentPricePerUnit = tab.lastSoldPricePerUnit[id] or 3 -- AwesomeGuildStore: last price or vendor x3
+    hook(tab)
+    return tab.currentPricePerUnit
+end
+
+local tab = NewSellTab({ seen = 42 })
+Check("listed before: starts at the last price", Pick(tab, "both", "seen", 200), 42)
+Check("  the button still offers our price", tab.advancedTraderButton.text,
+    "AdvancedTrader price: 100 (suggested price, 9010 sales)")
+tab.advancedTraderButton.HandlePress()
+Check("  pressing it sets our price", tab.currentPricePerUnit, 100)
+Check("  and the slider reaches it", tab.ppuSlider.max, 300)
+Check("never listed: starts at our price", Pick(tab, "both", "new", 200), 100)
+Check("no price known: vendor x3 stays", Pick(tab, "nothing", "unknown", 1), 3)
+Check("  button says so", tab.advancedTraderButton.text, "AdvancedTrader price: not known for this item")
+tab.advancedTraderButton.HandlePress()
+Check("  and does nothing", tab.currentPricePerUnit, 3)
+Check("master writ: price per voucher", Pick(tab, "both", "writ", 1, 5), 20)
+Check("one button only, left of the last-price button", buttonCount == 1
+    and tab.advancedTraderButton.control.anchoredTo == lastButton, true)
+AdvancedTrader.sv.prefillListingPrice = false
+Check("pre-fill turned off: price untouched", Pick(tab, "both", "new", 200), 3)
+Check("  button still works", (function() tab.advancedTraderButton.HandlePress() return tab.currentPricePerUnit end)(), 100)
+
+tab = NewSellTab({ a = 1, b = 2 })
+AdvancedTrader.sv.lastPrices["NA Megaserver"] = { b = 99, c = 3 }
+setupCallback({ sellTab = tab })
+local ours = AdvancedTrader.sv.lastPrices["NA Megaserver"]
+Check("last prices copied", ours.a, 1)
+Check("  AwesomeGuildStore's newer price wins", ours.b, 2)
+Check("  a price it lost comes back", tab.lastSoldPricePerUnit.c, 3)
+tab.lastSoldPricePerUnit.a = 7
+closeCallback()
+Check("  a new listing is copied when the store closes", ours.a, 7)
+
+print(failures == 0 and "All passed" or failures .. " FAILED")
+os.exit(failures == 0 and 0 or 1)

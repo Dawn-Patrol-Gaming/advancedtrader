@@ -368,8 +368,17 @@ local function HistoryCommand(text)
     PrintMeasurements(openHoles)
 end
 
+-- For the client: which guild is which.
+local function SaveGuildNames()
+    for i = 1, GetNumGuilds() do
+        local guildId = GetGuildId(i)
+        if guildId ~= 0 then AT.sv.guildNames[WorldKey(guildId)] = GetGuildName(guildId) end
+    end
+end
+
 function AT.InitializeHistory()
     SLASH_COMMANDS["/athistory"] = HistoryCommand
+    EVENT_MANAGER:RegisterForEvent(UPDATE_NAME .. "Names", EVENT_PLAYER_ACTIVATED, SaveGuildNames)
 
     -- The real LibHistoire requests history itself; two requesters would only share the same wait.
     if LibHistoire and not LibHistoire.isAdvancedTraderStub then
