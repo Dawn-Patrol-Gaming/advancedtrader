@@ -3,7 +3,9 @@
 {
   Tests for the client, without a window:
     attests                       made-up history files, prices, price file and database, in a temporary folder
-    attests -real <live folder>   also reads the real history files; nothing in that folder is changed
+    attests -real <live folder> [saved variables file]
+                                  also reads the real history and price files; nothing in that folder is changed. The price file is left in the
+                                  temporary folder for scripts\test_market.lua. The other file can stand in for the addon's answers about items.
 
   NOTE: real history files hold other players' names and are never added to the repository. The made-up files are built in code below.
 }
@@ -15,6 +17,12 @@ uses
   Trader.HistoryFile in '..\Trader.HistoryFile.pas',
   Trader.Prices in '..\Trader.Prices.pas',
   Trader.GameFiles in '..\Trader.GameFiles.pas',
+  Trader.LuaText in '..\Trader.LuaText.pas',
+  Trader.ItemFacts in '..\Trader.ItemFacts.pas',
+  Trader.Sites in '..\Trader.Sites.pas',
+  Trader.Market in '..\Trader.Market.pas',
+  Trader.Log in '..\Trader.Log.pas',
+  Trader.Worker in '..\Trader.Worker.pas',
   dmmain in '..\dmmain.pas' {DataModuleMain: TDataModule};
 
 type
@@ -291,6 +299,156 @@ begin
   end;
 end;
 
+const
+  // Made-up prices in the sites' own formats.
+  SAMPLE_HUB = 'if LibEsoHubPrices == nil then return end'#10'LibEsoHubPrices.internal.AddPriceData("PriceDataNA", '#10'{'#10'["data"] = {'#10 +
+    '["71198:30:1:0:0:0:0:0:0:0"]="tl:7,a:90,m:99,l:1,sl:80,sm:85,sltl:120,sla:70,slm:80,sll:38,slsl:58,slsm:60",' +
+    '["500:363:50:0:0:0:0:0:0:0"]="tl:2,a:500,m:900,l:100,sltl:3,sla:400,slm:500,sll:300",' +
+    '["501:363:50:0:0:0:0:0:0:0"]="tl:9,a:700,m:900,l:100,sl:600,sm:650,sltl:3,sla:400",' +
+    '["502:3:1:0:0:0:0:0:0:0"]="tl:1,a:15,m:15,l:15",' +
+    '["119694:5:1:28:194:4:48:16:26:78000"]="tl:4,a:5000,m:5000,l:5000",' +
+    '["119705:5:1:199:19:3:1:0:0:50000"]="tl:1,a:900,m:900,l:900",' +
+    '["54339:308:50:0:0:0:0:0:0:66309"]="tl:2,a:20,m:25,l:15",'#10'},'#10'["ts"] = 1700000000,'#10'})';
+  SAMPLE_TTC = '--Version = 1'#10'function TamrielTradeCentrePrice:LoadPriceTableNA()'#10'self.PriceTable={["Data"]={' +
+    '[10]={[0]={[1]={[-1]={["A"]=90.5,["X"]=100,["N"]=80,["EC"]=14,["AC"]=1110,["S"]=60,["SAC"]=49,["SE"]=1483,["SA"]=70,},},},},' + // material
+    '[20]={[3]={[210]={[13]={[3]={["A"]=901,["X"]=901,["N"]=901,["EC"]=5,["AC"]=5,["SA"]=801.25,["SE"]=2,},},},},},' + // medium, divines
+    '[30]={[3]={[1]={[-1]={[31]={[3]={[8]={[3]={["A"]=4000,["EC"]=2,},[1]={["A"]=4100,["EC"]=1,},},},},},},},},' + // writ
+    '[31]={[3]={[1]={[-1]={[32]={[-1]={[5]={[-1]={["A"]=700,["EC"]=2,},},},},},},},},' + // alchemy writ
+    '[40]={[0]={[200]={[-1]={["0|1|2"]={["A"]=22,["EC"]=3,},[""]={["A"]=5,["EC"]=9,},},},},},' + // potion
+    '},["TimeStamp"]=1700000001,}'#10'end'#10;
+  SAMPLE_NAMES = '--Version = 1'#10'function TamrielTradeCentre:LoadItemLookUpTable()'#10'self.ItemLookUpTable={["rough \"test\" maple"]={[5]=10,},' +
+    '["jack of tests"]={[300]=20,},["master clothier writ"]={[2000]=30,},["rubedo test bracers"]={[250]=31,},["master alchemy writ"]={[2001]=31,},' +
+    '["essence of tests"]={[450]=32,[451]=40,},}'#10'end'#10;
+  SAMPLE_ANSWERS = '71198:30:1;5;1;0;0;1;1;Rough \"Test\" Maple^500:363:50;300;2;18;2;4;210;Jack of Tests^119694:5:1;2000;60;0;0;4;1;' +
+    'Master Clothier Writ^w119694:5:1:28:194:4:48:16:26:78000;Rubedo Test Bracers';
+  SAMPLE_ANSWERS_2 = '119705:5:1;2001;60;0;0;4;1;Master Alchemy Writ^w119705:5:1:199:19:3:1:0:0:50000;Essence of Tests^' +
+    '54339:308:50:0:0:0:0:0:0:66309;451;7;0;0;1;200;Essence of Tests^broken line^502:3:1;0;0;0;0;0;0;';
+
+function MarketText(const ALines: TArray<TPriceLine>): string;
+var
+  Line: TPriceLine;
+begin
+  Result := '';
+  for Line in ALines do
+    Result := Result + Line.Key + '=' + Line.Value + #10;
+end;
+
+procedure TestSites;
+var
+  Hub: TEsoHubPrices;
+  Ttc: TTtcPrices;
+  Facts: TItemFacts;
+  Addon: TAddonFacts;
+  Market: TMarket;
+  Guild: TArray<TGuildPrice>;
+  Data: TBytes;
+  Size, Refused, Unread: Integer;
+  Text, Answer: string;
+  IsNew: Boolean;
+  Content: TPriceFileContent;
+begin
+  Hub := TEsoHubPrices.Create;
+  Ttc := TTtcPrices.Create;
+  Facts := TItemFacts.Create;
+  Addon := TAddonFacts.Create;
+  try
+    // A file that is still being written must be refused, wherever it ends.
+    Data := TEncoding.UTF8.GetBytes(SAMPLE_HUB);
+    Refused := 0;
+    for Size := 0 to Length(Data) - 1 do
+      try
+        Hub.LoadFromBytes(Copy(Data, 0, Size));
+      except
+        on E: ELuaText do
+          Inc(Refused);
+      end;
+    CheckNumber('ESO-Hub: every cut file is refused', Refused, Length(Data));
+    Data := TEncoding.UTF8.GetBytes(SAMPLE_TTC);
+    Refused := 0;
+    for Size := 0 to Length(Data) - Length('}'#10'end'#10) - 1 do
+      try
+        Ttc.LoadPrices(Copy(Data, 0, Size));
+      except
+        on E: ELuaText do
+          Inc(Refused);
+      end;
+    CheckNumber('TTC: every cut file is refused', Refused, Length(Data) - Length('}'#10'end'#10));
+    Ttc.Free;
+    Ttc := TTtcPrices.Create; // the cut writs above were added several times
+
+    Hub.LoadFromBytes(TEncoding.UTF8.GetBytes(SAMPLE_HUB));
+    Ttc.LoadPrices(TEncoding.UTF8.GetBytes(SAMPLE_TTC));
+    Ttc.LoadNames(TEncoding.UTF8.GetBytes(SAMPLE_NAMES));
+    CheckNumber('ESO-Hub: items', Hub.Prices.Count, 7);
+    CheckNumber('ESO-Hub: time', Hub.Updated, 1700000000);
+    CheckText('ESO-Hub: range from sales', Hub.Prices['71198:30:1'].Encode('H'), 'Hr58-60s120');
+    CheckText('ESO-Hub: sale average', Hub.Prices['500:363:50'].Encode('H'), 'Ha400s3');
+    CheckText('ESO-Hub: range from listings', Hub.Prices['501:363:50'].Encode('H'), 'Hr600-650s3');
+    CheckText('ESO-Hub: asking price', Hub.Prices['502:3:1'].Encode('H'), 'Hl15l1');
+    CheckNumber('TTC: prices', Ttc.Prices.Count, 7);
+    CheckNumber('TTC: time', Ttc.Updated, 1700000001);
+
+    SetLength(Guild, 2);
+    Guild[0].ItemKey := '71198:30:1';
+    Guild[0].Price := 55.555;
+    Guild[0].Sales := 4;
+    Guild[1].ItemKey := '900:30:1';
+    Guild[1].Price := 1000;
+    Guild[1].Sales := 9;
+
+    // Before the addon has answered anything.
+    Market := BuildMarket(Guild, Hub, Ttc, Facts);
+    CheckNumber('all items of both', Length(Market.Items), 8);
+    CheckNumber('no TTC price without names', Market.FromTtc, 0);
+    CheckText('questions: own guilds first, then by count', string.Join(' ', Market.Wanted),
+      '900:30:1 71198:30:1 119694:5:1 w119694:5:1:28:194:4:48:16:26:78000 500:363:50 501:363:50 54339:308:50:0:0:0:0:0:0:66309 119705:5:1 ' +
+      'w119705:5:1:199:19:3:1:0:0:50000 502:3:1');
+    CheckNumber('open questions', Market.Open, 10);
+
+    Addon.LoadFromText('["@Me"] = { ["itemFactsFor"] = 5, ["itemFacts"] = '#10'{'#10' [1] = "' + SAMPLE_ANSWERS + '",'#10' [2] = "' +
+      SAMPLE_ANSWERS_2 + '",'#10'}, ["guildNames"] = { ["NA Megaserver:5"] = "x" } }');
+    CheckNumber('answers read', Addon.ItemAnswers.Count, 9);
+    CheckText('region', Addon.Region, 'NA');
+    CheckNumber('guild name next to answers', Addon.GuildNames.Count, 1);
+    Unread := 0;
+    for Answer in Addon.ItemAnswers do
+      if not Facts.AddAnswer(Answer, IsNew) then
+        Inc(Unread);
+    CheckNumber('broken answers', Unread, 1);
+    CheckText('name in the log', Facts.Describe('71198:30:1'), 'Rough "Test" Maple (71198:30:1)');
+    CheckText('nameless item in the log', Facts.Describe('502:3:1'), '502:3:1');
+
+    Market := BuildMarket(Guild, Hub, Ttc, Facts);
+    Text := MarketText(Market.Items);
+    Check('three sources', Text.Contains('71198:30:1=Tr60-75s1483Hr58-60s120Ga55.56s4'#10), Text);
+    Check('armor with trait and weight', Text.Contains('500:363:50=Ta801.25s2Ha400s3'#10), Text);
+    Check('potion by its effects', Text.Contains('54339:308:50:0:0:0:0:0:0:66309=Tl22l3Hl20l2'#10), Text);
+    Check('guild sales only', Text.Contains('900:30:1=Ga1000s9'#10), Text);
+    CheckNumber('priced by TTC', Market.FromTtc, 3);
+    CheckText('questions left', string.Join(' ', Market.Wanted), '900:30:1 501:363:50');
+    // Infused on weapons, armor and jewelry is one trait for TTC and three for the game; Charged exists on weapons only.
+    CheckText('writs', MarketText(Market.Writs), '119694:5:1:28:194:4:16:8=Tl4000l2'#10'119694:5:1:28:194:4:2:8=Tl4100l1'#10 +
+      '119694:5:1:28:194:4:33:8=Tl4000l2'#10'119694:5:1:28:194:4:4:8=Tl4000l2'#10'119705:5:1:199:19:3:1:0:5=Tl700l2'#10);
+
+    Content.Region := 'NA';
+    Content.Market := Market;
+    Text := BuildPriceFile(Content);
+    Check('subtypes at level 1, writs left out', Text.Contains('subtypes = "3 30"'), Copy(Text, 1, 200));
+    Check('questions in the file', Text.Contains(#10'"900:30:1 501:363:50",'#10), Copy(Text, 1, 300));
+    Check('item in the file', Text.Contains(#10'p["900:30:1"]="Ga1000s9"'#10));
+
+    Market := BuildMarket(Guild, Hub, nil, Facts);
+    Check('without TTC nothing is asked', (Length(Market.Wanted) = 0) and (Length(Market.Writs) = 0) and (Market.FromEsoHub = 7));
+    Market := BuildMarket(Guild, nil, nil, Facts);
+    CheckNumber('own guilds alone', Length(Market.Items), 2);
+  finally
+    Addon.Free;
+    Facts.Free;
+    Ttc.Free;
+    Hub.Free;
+  end;
+end;
+
 procedure TestStoreAndPriceFile(const AFolder: string);
 var
   Data: TDataModuleMain;
@@ -301,6 +459,10 @@ var
   Prices: TArray<TGuildPrice>;
   Now64: Int64;
   FileName, PriceName, Text: string;
+  ItemFacts: TItemFacts;
+  Answers: TStringList;
+  Unread: Integer;
+  Content: TPriceFileContent;
 begin
   Now64 := DateTimeToUnix(Now, False);
   FileName := TPath.Combine(AFolder, '4000_1_1_610555.dat');
@@ -333,6 +495,27 @@ begin
     CheckNumber('after reopening: nothing new', Stored.Added, 0);
     CheckNumber('  own mark kept', Stored.MarkedOwn, 0);
 
+    // A database of the first version has no table for item names.
+    Data.UniConnection.ExecSQL('DROP TABLE item_facts');
+    Data.UniConnection.ExecSQL('PRAGMA user_version = 1');
+    Data.OpenDatabase(TPath.Combine(AFolder, 'db\sales.db'));
+    CheckNumber('first version database: sales kept', Data.CountGuildSales('4000', 610555), 4);
+    ItemFacts := TItemFacts.Create;
+    Answers := TStringList.Create;
+    try
+      Answers.Text := '71198:30:1;5;1;0;0;1;1;Rough Maple'#10'nonsense'#10'w119694:5:1:28:194:4:48:16:26:78000;Bracers';
+      CheckNumber('answers stored', Data.StoreItemFacts(Answers, ItemFacts, Unread), 2);
+      CheckNumber('  not understood', Unread, 1);
+      CheckNumber('same answers again', Data.StoreItemFacts(Answers, ItemFacts, Unread), 0);
+      ItemFacts.Free;
+      ItemFacts := TItemFacts.Create;
+      Data.LoadItemFacts(ItemFacts);
+      CheckNumber('answers loaded', ItemFacts.Items.Count + ItemFacts.Writs.Count, 2);
+    finally
+      Answers.Free;
+      ItemFacts.Free;
+    end;
+
     Calculator := TPriceCalculator.Create;
     try
       CheckNumber('sales of the last hour', Data.CollectSales(Now64 - 3600, Calculator), 2);
@@ -341,12 +524,19 @@ begin
     finally
       Calculator.Free;
     end;
-    Check('price file written', WritePriceFile(AFolder, Prices, Now));
-    Check('same prices: file left alone', not WritePriceFile(AFolder, Prices, Now + 1));
+    ItemFacts := TItemFacts.Create;
+    try
+      Content.Region := 'NA';
+      Content.Market := BuildMarket(Prices, nil, nil, ItemFacts);
+    finally
+      ItemFacts.Free;
+    end;
+    Check('price file written', WritePriceFile(AFolder, Content, Now));
+    Check('same prices: file left alone', not WritePriceFile(AFolder, Content, Now + 1));
     PriceName := TPath.Combine(AFolder, 'AddOns\AdvancedTraderData\Prices.lua');
     Text := TFile.ReadAllText(PriceName, TEncoding.UTF8);
     Check('no byte order mark', TFile.ReadAllBytes(PriceName)[0] = Ord('-'));
-    Check('price line', Text.Contains('["71198:30:1"]="51'), Text);
+    Check('price line', Text.Contains('p["71198:30:1"]="Ga51'), Text);
     Text := TFile.ReadAllText(TPath.Combine(AFolder, 'AddOns\AdvancedTraderData\AdvancedTraderData.addon'));
     Check('API version taken from AdvancedTrader', Text.Contains('## APIVersion: 101060 101061'));
     Check('no temporary file left', Length(TDirectory.GetFiles(TPath.Combine(AFolder, 'AddOns\AdvancedTraderData'))) = 2);
@@ -357,7 +547,90 @@ begin
   end;
 end;
 
-procedure TestRealFiles(const ALiveFolder, AFolder: string);
+// The whole program without its window: files of the game and the sites change, and the price file follows.
+procedure TestWorker(const AFolder: string);
+const
+  TIMEOUT_MS = 15000;
+var
+  Live, PriceName, HubName: string;
+  Log: TTraderLog;
+  Worker: TTraderWorker;
+  Lines: string;
+  Triggers: Integer;
+
+  procedure WriteFile(const AName, AText: string);
+  begin
+    TDirectory.CreateDirectory(TPath.GetDirectoryName(TPath.Combine(Live, AName)));
+    TFile.WriteAllBytes(TPath.Combine(Live, AName), TEncoding.UTF8.GetBytes(AText));
+  end;
+
+  // Any change in the history folder makes the worker look at everything.
+  procedure Trigger;
+  begin
+    Inc(Triggers);
+    WriteFile('GuildHistory\note' + IntToStr(Triggers) + '.txt', '');
+  end;
+
+  function PriceFile: string;
+  begin
+    Result := '';
+    if TFile.Exists(PriceName) then
+      Result := TEncoding.UTF8.GetString(LoadSharedFile(PriceName));
+  end;
+
+  procedure WaitFor(const AWhat, AText: string; AInLog: Boolean);
+  var
+    Started: UInt64;
+    Found: Boolean;
+  begin
+    Started := TThread.GetTickCount64;
+    repeat
+      Lines := Lines + string.Join(#10, Log.TakeLines);
+      if AInLog then
+        Found := Lines.Contains(AText)
+      else
+        Found := PriceFile.Contains(AText);
+      if not Found then
+        Sleep(50);
+    until Found or (TThread.GetTickCount64 - Started > TIMEOUT_MS);
+    Check('worker: ' + AWhat, Found, Lines);
+  end;
+
+begin
+  Live := TPath.Combine(AFolder, 'live');
+  PriceName := TPath.Combine(Live, 'AddOns\AdvancedTraderData\Prices.lua');
+  HubName := 'AddOns\LibEsoHubPrices\PriceDataNA1.lua';
+  Triggers := 0;
+  Lines := '';
+  WriteFile(HubName, SAMPLE_HUB);
+  WriteFile('AddOns\LibEsoHubPrices\PriceDataEU1.lua', 'not ours');
+  WriteFile('AddOns\TamrielTradeCentre\PriceTableNA.lua', SAMPLE_TTC);
+  WriteFile('AddOns\TamrielTradeCentre\ItemLookUpTable_EN.lua', SAMPLE_NAMES);
+  TDirectory.CreateDirectory(TPath.Combine(Live, 'GuildHistory'));
+  TFile.WriteAllBytes(TPath.Combine(Live, 'GuildHistory\4000_1_1_610555.dat'), SampleFile(DateTimeToUnix(Now, False)));
+
+  Log := TTraderLog.Create;
+  Worker := TTraderWorker.Create(Log, Live, TPath.Combine(AFolder, 'worker\sales.db'));
+  try
+    WaitFor('prices at the start', 'p["71198:30:1"]="Hr58-60s120Ga', False);
+    WaitFor('watching', 'Watching', True);
+    WriteFile('SavedVariables\AdvancedTrader.lua', '["@Me"] = { ["itemFacts"] = { [1] = "' + SAMPLE_ANSWERS + '", } }');
+    Trigger;
+    WaitFor('TTC''s prices once the game has named the items', 'p["71198:30:1"]="Tr60-75s1483Hr58-60s120Ga', False);
+    WriteFile(HubName, Copy(SAMPLE_HUB, 1, 400));
+    Trigger;
+    WaitFor('half a file is noticed', 'Could not read ESO-Hub', True);
+    Check('worker: and the prices stay', PriceFile.Contains('p["71198:30:1"]="Tr60-75s1483Hr58-60s120Ga'));
+    WriteFile(HubName, StringReplace(SAMPLE_HUB, 'slsl:58', 'slsl:57', []));
+    Trigger;
+    WaitFor('new prices of a site', 'p["71198:30:1"]="Tr60-75s1483Hr57-60s120Ga', False);
+  finally
+    Worker.Free;
+    Log.Free;
+  end;
+end;
+
+procedure TestRealFiles(const ALiveFolder, AFolder, AAnswerFile: string);
 var
   FileName: string;
   History: THistoryFile;
@@ -367,6 +640,11 @@ var
   Calculator: TPriceCalculator;
   Prices: TArray<TGuildPrice>;
   Started: UInt64;
+  EsoHub: TEsoHubPrices;
+  Ttc: TTtcPrices;
+  ItemFacts: TItemFacts;
+  Unread: Integer;
+  Content: TPriceFileContent;
 begin
   Writeln('Real files in ', HistoryFolder(ALiveFolder));
   TDirectory.CreateDirectory(TPath.Combine(AFolder, 'real\AddOns'));
@@ -400,8 +678,36 @@ begin
     finally
       Calculator.Free;
     end;
-    WritePriceFile(TPath.Combine(AFolder, 'real'), Prices, Now);
-    Writeln('  ', Length(Prices), ' prices, written to ', TPath.Combine(AFolder, 'real\AddOns'));
+
+    Started := TThread.GetTickCount64;
+    EsoHub := TEsoHubPrices.Create;
+    Ttc := TTtcPrices.Create;
+    ItemFacts := TItemFacts.Create;
+    try
+      if AAnswerFile <> '' then
+        Facts.LoadFromFile(AAnswerFile);
+      Writeln('  answers about items: ', Facts.ItemAnswers.Count, ', new: ', Data.StoreItemFacts(Facts.ItemAnswers, ItemFacts, Unread),
+        ', not understood: ', Unread);
+      for FileName in EsoHubPriceFiles(ALiveFolder, Facts.Region) do
+        EsoHub.LoadFromBytes(LoadSharedFile(FileName));
+      Writeln('  ESO-Hub: ', EsoHub.Prices.Count, ' prices after ', TThread.GetTickCount64 - Started, ' ms');
+      if TFile.Exists(TtcPriceFile(ALiveFolder, Facts.Region)) then
+      begin
+        Ttc.LoadPrices(LoadSharedFile(TtcPriceFile(ALiveFolder, Facts.Region)));
+        Ttc.LoadNames(LoadSharedFile(TtcNameFile(ALiveFolder)));
+      end; // if TFile.Exists(...) then
+      Writeln('  TTC: ', Ttc.Prices.Count, ' prices after ', TThread.GetTickCount64 - Started, ' ms');
+      Content.Region := Facts.Region;
+      Content.Market := BuildMarket(Prices, EsoHub, Ttc, ItemFacts);
+      WritePriceFile(TPath.Combine(AFolder, 'real'), Content, Now);
+      Writeln(Format('  %d items (%d ESO-Hub, %d TTC, %d guilds), %d writ prices, %d open questions; written after %d ms to %s',
+        [Length(Content.Market.Items), Content.Market.FromEsoHub, Content.Market.FromTtc, Content.Market.FromGuilds, Length(Content.Market.Writs),
+        Content.Market.Open, TThread.GetTickCount64 - Started, TPath.Combine(AFolder, 'real\AddOns')]));
+    finally
+      ItemFacts.Free;
+      Ttc.Free;
+      EsoHub.Free;
+    end;
   finally
     Data.Free;
     Facts.Free;
@@ -420,9 +726,11 @@ begin
     TestHistoryFile;
     TestPrices;
     TestFacts;
+    TestSites;
     TestStoreAndPriceFile(Folder);
+    TestWorker(Folder);
     if (ParamCount >= 2) and SameText(ParamStr(1), '-real') then
-      TestRealFiles(ParamStr(2), Folder);
+      TestRealFiles(ParamStr(2), Folder, ParamStr(3));
   except
     on E: Exception do
     begin

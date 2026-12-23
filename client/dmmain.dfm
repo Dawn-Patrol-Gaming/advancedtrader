@@ -77,4 +77,20 @@ object DataModuleMain: TDataModuleMain
     Left = 312
     Top = 224
   end
+  object UniQueryInsertFact: TUniQuery
+    Connection = UniConnection
+    SQL.Strings = (
+      'INSERT OR IGNORE INTO item_facts (answer) VALUES (:answer)')
+    Left = 56
+    Top = 160
+  end
+  object UniQueryFacts: TUniQuery
+    Connection = UniConnection
+    SQL.Strings = (
+      'SELECT answer FROM item_facts')
+    ReadOnly = True
+    UniDirectional = True
+    Left = 176
+    Top = 224
+  end
 end

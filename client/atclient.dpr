@@ -10,6 +10,10 @@ uses
   Trader.HistoryFile in 'Trader.HistoryFile.pas',
   Trader.Prices in 'Trader.Prices.pas',
   Trader.GameFiles in 'Trader.GameFiles.pas',
+  Trader.LuaText in 'Trader.LuaText.pas',
+  Trader.ItemFacts in 'Trader.ItemFacts.pas',
+  Trader.Sites in 'Trader.Sites.pas',
+  Trader.Market in 'Trader.Market.pas',
   Trader.Log in 'Trader.Log.pas';
 
 {$R *.res}

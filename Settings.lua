@@ -18,9 +18,12 @@ local function PriceCommand(text)
     end
     AT.Print("%s: %s gold (%s)", itemLink, FormatGold(details.price), AT.DescribePrice(itemLink))
     for _, source in ipairs(details.sources) do
-        AT.Print("  %s: suggested %s, sales average %s (%d), asking %s (%d)", source.name,
-            source.low and FormatGold(source.low) .. " to " .. FormatGold(source.high) or "-",
-            FormatGold(source.sale), source.saleCount, FormatGold(source.asking), source.askingCount)
+        -- The client passes on only the best number of each source.
+        local price = source.low and "suggested " .. FormatGold(source.low) .. " to " .. FormatGold(source.high)
+            or source.sale and "sales average " .. FormatGold(source.sale)
+            or source.asking and "asking " .. FormatGold(source.asking) or "no price"
+        AT.Print("  %s: %s (%d %s)", source.name, price, source.saleCount > 0 and source.saleCount or source.askingCount,
+            source.saleCount > 0 and "sales" or "listings")
     end
     if details.guild then
         AT.Print("  Your guilds: %s (%d sold in the last 30 days)", FormatGold(details.guild.price), details.guild.count)
@@ -45,7 +48,7 @@ function AT.InitializeSettings()
     LAM:RegisterOptionControls(AT.name .. "Settings", {
         {
             type = "description",
-            text = "Prices are the middle of the suggested price range from Tamriel Trade Centre and ESO-Hub, or of their sale averages when neither suggests a price. For items neither has sales of, it's what your own guilds sold them for, as far as the AdvancedTrader client has collected it. Any one of the three is enough. /atprice <item link> shows the numbers.",
+            text = "Prices are the middle of the suggested price range from Tamriel Trade Centre and ESO-Hub, or of their sale averages when neither suggests a price. For items neither has sales of, it's what your own guilds sold them for, as far as the AdvancedTrader client has collected it. Any one of the three is enough. The client reads all of them outside the game, so TTC's and ESO-Hub's own addons don't have to be turned on. /atprice <item link> shows the numbers.",
         },
         {
             type = "checkbox",

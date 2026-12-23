@@ -17,6 +17,9 @@ AdvancedTrader = {
         historyDone = {},         -- per guild: complete up to this time; nothing older is requested
         historyLog = {},          -- how each history request went, for /athistory
         guildNames = {},          -- the history files only have guild ids; the client reads the names here
+        itemFacts = {},           -- answers to the client's questions about items (Items.lua)
+        itemFactsDone = 0,        -- how many of them
+        itemFactsFor = 0,         -- and to which list of questions
     },
 
     -- Deal levels, same scale as Master Merchant's so the AwesomeGuildStore deal filter ids line up.

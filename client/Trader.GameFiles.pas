@@ -10,7 +10,7 @@ unit Trader.GameFiles;
 interface
 
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, Trader.Prices;
+  System.SysUtils, System.Classes, System.Generics.Collections, Trader.Market;
 
 const
   DATA_ADDON = 'AdvancedTraderData';
@@ -21,6 +21,9 @@ type
   private
     FAccounts: TStringList;
     FGuildNames: TDictionary<Int64, string>;
+    FItemAnswers: TStringList;
+    FRegion: string;
+    procedure ReadItemAnswers(const AData: TBytes);
   public
     constructor Create;
     destructor Destroy; override;
@@ -29,6 +32,14 @@ type
     function IsOwnAccount(const AName: string): Boolean;
     property Accounts: TStringList read FAccounts; // without the @
     property GuildNames: TDictionary<Int64, string> read FGuildNames;
+    // The addon's answers about items; see Trader.ItemFacts.
+    property ItemAnswers: TStringList read FItemAnswers;
+    property Region: string read FRegion; // NA or EU; NA until the addon has saved something
+  end;
+
+  TPriceFileContent = record
+    Region: string;
+    Market: TMarket;
   end;
 
 // Documents\Elder Scrolls Online\live, wherever Windows keeps the Documents folder.
@@ -37,16 +48,22 @@ function HistoryFolder(const ALiveFolder: string): string;
 function AddOnsFolder(const ALiveFolder: string): string;
 function SavedVariablesFile(const ALiveFolder: string): string;
 
-function BuildPriceFile(const APrices: TArray<TGuildPrice>): string;
-// Writes the price file when its prices differ from what is there. Returns False when nothing had to change.
-function WritePriceFile(const ALiveFolder: string; const APrices: TArray<TGuildPrice>; ACreated: TDateTime): Boolean;
+function EsoHubPriceFiles(const ALiveFolder, ARegion: string): TArray<string>;
+function TtcPriceFile(const ALiveFolder, ARegion: string): string;
+function TtcNameFile(const ALiveFolder: string): string;
+
+function BuildPriceFile(const AContent: TPriceFileContent): string;
+// Writes the price file when it differs from what is there. Returns False when nothing had to change.
+function WritePriceFile(const ALiveFolder: string; const AContent: TPriceFileContent; ACreated: TDateTime): Boolean;
 
 implementation
 
 uses
-  Winapi.Windows, System.IOUtils, System.DateUtils, System.RegularExpressions;
+  Winapi.Windows, System.IOUtils, System.DateUtils, System.RegularExpressions, System.Hash, Trader.LuaText, Trader.ItemFacts;
 
 const
+  DEFAULT_REGION = 'NA';
+  ANSWER_SEPARATOR = '^';
   CREATED_PREFIX = '    created = ';
   FALLBACK_API_VERSION = '101051 101052';
 
@@ -70,6 +87,28 @@ begin
   Result := TPath.Combine(ALiveFolder, 'SavedVariables\AdvancedTrader.lua');
 end;
 
+function EsoHubPriceFiles(const ALiveFolder, ARegion: string): TArray<string>;
+var
+  Folder: string;
+begin
+  Folder := TPath.Combine(AddOnsFolder(ALiveFolder), 'LibEsoHubPrices');
+  if TDirectory.Exists(Folder) then
+    Result := TDirectory.GetFiles(Folder, 'PriceData' + ARegion + '*.lua')
+  else
+    Result := nil;
+end;
+
+function TtcPriceFile(const ALiveFolder, ARegion: string): string;
+begin
+  Result := TPath.Combine(AddOnsFolder(ALiveFolder), 'TamrielTradeCentre\PriceTable' + ARegion + '.lua');
+end;
+
+// NOTE: English only. The addon does not collect names in another language either; TTC's own addon still works there.
+function TtcNameFile(const ALiveFolder: string): string;
+begin
+  Result := TPath.Combine(AddOnsFolder(ALiveFolder), 'TamrielTradeCentre\ItemLookUpTable_EN.lua');
+end;
+
 // The game reads UTF-8 without a byte order mark.
 procedure WriteWholeFile(const AFileName, AText: string);
 var
@@ -88,22 +127,73 @@ begin
     RaiseLastOSError;
 end;
 
-function BuildPriceFile(const APrices: TArray<TGuildPrice>): string;
+// One statement per price, in functions of limited size: a single table would run into Lua's limit on constants per function.
+procedure AppendLines(ABuilder: TStringBuilder; const ATable: string; const ALines: TArray<TPriceLine>);
+const
+  LINES_PER_FUNCTION = 10000;
+var
+  I: Integer;
+begin
+  for I := 0 to High(ALines) do
+  begin
+    if I mod LINES_PER_FUNCTION = 0 then
+      ABuilder.Append('do local p = AdvancedTraderData.').Append(ATable).Append(' local function Fill()'#10);
+    ABuilder.Append('p["').Append(ALines[I].Key).Append('"]="').Append(ALines[I].Value).Append('"'#10);
+    if (I mod LINES_PER_FUNCTION = LINES_PER_FUNCTION - 1) or (I = High(ALines)) then
+      ABuilder.Append('end Fill() end'#10);
+  end; // for I := 0 to High(ALines) do
+end;
+
+// Subtypes of the items that exist at level 1. Links from the craft bag have no subtype, so the addon tries these.
+function SubtypesAtLevelOne(const ALines: TArray<TPriceLine>): string;
+var
+  Line: TPriceLine;
+  Numbers: TKeyNumbers;
+  Found: TDictionary<Cardinal, Boolean>;
+  Subtypes: TArray<Cardinal>;
+  Subtype: Cardinal;
+begin
+  Found := TDictionary<Cardinal, Boolean>.Create;
+  try
+    for Line in ALines do
+      if ParseItemKey(Line.Key, Numbers) and (Numbers[2] = 1) and (not IsWrit(Numbers)) then
+        Found.AddOrSetValue(Numbers[1], True);
+    Subtypes := Found.Keys.ToArray;
+  finally
+    Found.Free;
+  end;
+  TArray.Sort<Cardinal>(Subtypes);
+  Result := '';
+  for Subtype in Subtypes do
+    Result := Result + ' ' + UIntToStr(Subtype);
+  Result := Trim(Result);
+end;
+
+function BuildPriceFile(const AContent: TPriceFileContent): string;
+const
+  WORDS_PER_LINE = 200;
 var
   Builder: TStringBuilder;
-  Price: TGuildPrice;
-  Invariant: TFormatSettings;
+  Words: string;
+  First: Integer;
 begin
-  Invariant := TFormatSettings.Invariant;
   Builder := TStringBuilder.Create;
   try
-    Builder.Append('    guild = {'#10);
-    for Price in APrices do
-      if Price.Price > 0 then
-        // "price per unit;number of sales"
-        Builder.Append('["').Append(Price.ItemKey).Append('"]="').Append(FormatFloat('0.##', Price.Price, Invariant)).Append(';').Append(Price.Sales)
-          .Append('",'#10);
-    Builder.Append('    },'#10'}'#10);
+    Builder.Append('    region = "').Append(AContent.Region).Append('",'#10);
+    Builder.Append('    subtypes = "').Append(SubtypesAtLevelOne(AContent.Market.Items)).Append('",'#10);
+    // A new number whenever the questions change, so that the addon knows when to start over.
+    Words := string.Join(' ', AContent.Market.Wanted);
+    Builder.Append('    wantedId = ').Append(THashBobJenkins.GetHashValue(Words) and MaxInt).Append(','#10);
+    Builder.Append('    wanted = {'#10);
+    First := 0;
+    while First < Length(AContent.Market.Wanted) do
+    begin
+      Builder.Append('"').Append(string.Join(' ', Copy(AContent.Market.Wanted, First, WORDS_PER_LINE))).Append('",'#10);
+      Inc(First, WORDS_PER_LINE);
+    end; // while First < Length(AContent.Market.Wanted) do
+    Builder.Append('    },'#10'    items = {},'#10'    writs = {},'#10'}'#10);
+    AppendLines(Builder, 'items', AContent.Market.Items);
+    AppendLines(Builder, 'writs', AContent.Market.Writs);
     Result := Builder.ToString;
   finally
     Builder.Free;
@@ -124,7 +214,7 @@ begin
     Result := Trim(Match.Groups[1].Value);
 end;
 
-function WritePriceFile(const ALiveFolder: string; const APrices: TArray<TGuildPrice>; ACreated: TDateTime): Boolean;
+function WritePriceFile(const ALiveFolder: string; const AContent: TPriceFileContent; ACreated: TDateTime): Boolean;
 const
   PRICE_LUA = 'Prices.lua';
 var
@@ -137,7 +227,7 @@ begin
 
   // Same API version as AdvancedTrader itself, so both become out of date together.
   Manifest := '## Title: AdvancedTrader Data'#13#10 +
-    '## Description: Prices from your own guilds, written by the AdvancedTrader client. Do not edit.'#13#10 +
+    '## Description: Prices from TTC, ESO-Hub and your own guilds, written by the AdvancedTrader client. Do not edit.'#13#10 +
     '## Author: @g0thiCiCecReaM'#13#10 +
     '## Version: 1'#13#10 +
     '## AddOnVersion: 1'#13#10 +
@@ -149,15 +239,15 @@ begin
     WriteWholeFile(ManifestName, Manifest);
 
   PriceName := TPath.Combine(Folder, PRICE_LUA);
-  Prices := BuildPriceFile(APrices);
+  Prices := BuildPriceFile(AContent);
   if TFile.Exists(PriceName) then
     Existing := TFile.ReadAllText(PriceName, TEncoding.UTF8)
   else
     Existing := '';
   Result := not Existing.EndsWith(Prices);
   if Result then
-    WriteWholeFile(PriceName, '-- Written by the AdvancedTrader client. Do not edit; it is replaced whenever new guild sales arrive.'#10 +
-      'AdvancedTraderData = {'#10'    format = 1,'#10 + CREATED_PREFIX + IntToStr(DateTimeToUnix(ACreated, False)) + ','#10 + Prices);
+    WriteWholeFile(PriceName, '-- Written by the AdvancedTrader client. Do not edit; it is replaced whenever prices change.'#10 +
+      'AdvancedTraderData = {'#10'    format = 2,'#10 + CREATED_PREFIX + IntToStr(DateTimeToUnix(ACreated, False)) + ','#10 + Prices);
 end;
 
 { TAddonFacts }
@@ -167,10 +257,13 @@ begin
   inherited Create;
   FAccounts := TStringList.Create(dupIgnore, True, False);
   FGuildNames := TDictionary<Int64, string>.Create;
+  FItemAnswers := TStringList.Create;
+  FRegion := DEFAULT_REGION;
 end;
 
 destructor TAddonFacts.Destroy;
 begin
+  FItemAnswers.Free;
   FGuildNames.Free;
   FAccounts.Free;
   inherited Destroy;
@@ -192,22 +285,43 @@ begin
     Name := Match.Groups[2].Value.Replace('\"', '"').Replace('\\', '\');
     FGuildNames.AddOrSetValue(StrToInt64(Match.Groups[1].Value), Name);
   end; // for Match in TRegEx.Matches(...) do
+  if AText.Contains('["EU Megaserver') and (not AText.Contains('["NA Megaserver')) then
+    FRegion := 'EU'
+  else
+    FRegion := DEFAULT_REGION;
+  ReadItemAnswers(TEncoding.UTF8.GetBytes(AText));
+end;
+
+// ["itemFacts"] = { [1] = "answer^answer^...", [2] = ... }, once per account
+procedure TAddonFacts.ReadItemAnswers(const AData: TBytes);
+var
+  Reader: TLuaReader;
+  Answer: string;
+begin
+  FItemAnswers.Clear;
+  Reader := TLuaReader.Create(AData);
+  try
+    while Reader.SkipPast('["itemFacts"]') do
+    begin
+      Reader.Need('=');
+      Reader.Need('{');
+      while not Reader.Take('}') do
+      begin
+        Reader.ReadKey;
+        for Answer in Reader.ReadText.Split([ANSWER_SEPARATOR]) do
+          if Answer <> '' then
+            FItemAnswers.Add(Answer);
+        Reader.Take(',');
+      end; // while not Reader.Take('}') do
+    end; // while Reader.SkipPast('["itemFacts"]') do
+  finally
+    Reader.Free;
+  end;
 end;
 
 procedure TAddonFacts.LoadFromFile(const AFileName: string);
-var
-  Stream: TFileStream;
-  Data: TBytes;
 begin
-  Stream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
-  try
-    SetLength(Data, Stream.Size);
-    if Length(Data) > 0 then
-      Stream.ReadBuffer(Data[0], Length(Data));
-  finally
-    Stream.Free;
-  end;
-  LoadFromText(TEncoding.UTF8.GetString(Data));
+  LoadFromText(TEncoding.UTF8.GetString(LoadSharedFile(AFileName)));
 end;
 
 function TAddonFacts.IsOwnAccount(const AName: string): Boolean;

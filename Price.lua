@@ -1,6 +1,7 @@
 -- The price AdvancedTrader uses for an item, from Tamriel Trade Centre, ESO-Hub and the sales in your
--- own guilds. Any one of them is enough; their desktop programs keep the data up to date (for the
--- guild sales that's AdvancedTrader's own client, which writes the AdvancedTraderData addon).
+-- own guilds. Any one of them is enough. The AdvancedTrader client reads all three outside the game and
+-- writes the AdvancedTraderData addon; TTC's and ESO-Hub's own addons are only asked for what's missing
+-- there, and don't have to be turned on.
 --
 -- In this order, and always the plain middle when both sites have the number:
 --   1. suggested: the middle of the suggested price range
@@ -62,46 +63,86 @@ local function GetEsoHubData(itemLink)
     }
 end
 
+-- What the client has put together (AdvancedTraderData): one short text per item with the best number
+-- each source has. nil when there's no such file, or one for the other megaserver.
+function AT.GetClientData()
+    local data = AdvancedTraderData
+    if not data or data.format ~= 2 or GetWorldName():sub(1, 2) ~= data.region then return nil end
+    return data
+end
+
+local WRIT_CODE_POTION, WRIT_CODE_POISON = "199", "239" -- first writ number of alchemy writs
+
 -- The client's key for an item: "id:subtype:level", and for potions, poisons and sealed master writs
--- also the six writ numbers and the last number of the link. Trader.HistoryFile.pas builds the same.
-local function GetGuildKey(itemLink)
+-- also the six writ numbers and the last number of the link. MakeItemKey in the client builds the same.
+-- The second key, for writs only, leaves out what TTC doesn't look at: WritQuestion in the client, then
+-- the trait and the number of vouchers.
+local function GetKeys(itemLink)
     local fields = {}
     for value in itemLink:match("item:([%d:]+)"):gmatch("%d+") do
         fields[#fields + 1] = value
     end
     local key = string.format("%s:%s:%s", fields[1], fields[2] or "0", fields[3] or "0")
-    local writ, last = table.concat(fields, ":", 7, math.min(12, #fields)), fields[21] or "0"
-    if #fields < 12 or (writ == "0:0:0:0:0:0" and last == "0") then return key, fields[1] end
-    return key .. ":" .. writ .. ":" .. last, fields[1]
+    if #fields < 21 then return key end
+    local writ, last = table.concat(fields, ":", 7, 12), fields[21]
+    if writ == "0:0:0:0:0:0" and last == "0" then return key end
+    local fullKey = key .. ":" .. writ .. ":" .. last
+    if fields[7] == "0" then return fullKey end
+
+    local question = key .. ":" .. table.concat(fields, ":", 7, 9)
+    local trait = fields[11]
+    if fields[7] == WRIT_CODE_POTION or fields[7] == WRIT_CODE_POISON then
+        question, trait = question .. ":" .. fields[10], "0"
+    end
+    return fullKey, string.format("%s:%s:%d", question, trait, math.ceil(tonumber(last) / 10000 - 0.5))
 end
 
--- Links from the craft bag lack subtype and level. For an item that only exists at level 1 in one
--- quality the item id is enough; anything with levels is left alone, its price depends on them.
-local keyById
-local function FindKeyById(itemId)
-    if not keyById then
-        keyById = {}
-        for key in pairs(AdvancedTraderData.guild) do
-            local id, level = key:match("^(%d+):%d+:(%d+)$")
-            if id then keyById[id] = keyById[id] == nil and level == "1" and key or false end
+-- Links from the craft bag lack subtype and level. For an item that only exists in one quality at level 1
+-- the item id is enough.
+local function FindCraftBagItem(data, itemId)
+    local found
+    for subtype in data.subtypes:gmatch("%d+") do
+        local text = data.items[itemId .. ":" .. subtype .. ":1"]
+        if text and found then return nil end
+        found = text or found
+    end
+    return found
+end
+
+local SOURCE_NAMES = { T = "TTC", H = "ESO-Hub" }
+
+-- "Tr640-800s1483Ha700s57Ga690s43": source, kind (r suggested range, a sales average, l asking price),
+-- price, and the number of sales (s) or listings (l). Returns the sources by letter.
+local function ParseSources(text, sources)
+    for letter, kind, low, high, countKind, count in text:gmatch("(%u)(%l)([%d.]+)%-?([%d.]*)(%l)(%d+)") do
+        low, count = tonumber(low), tonumber(count)
+        if letter == "G" then
+            sources.G = { price = low, count = count }
+        else
+            sources[letter] = {
+                name = SOURCE_NAMES[letter],
+                low = kind == "r" and low or nil, high = kind == "r" and (tonumber(high) or low) or nil,
+                sale = kind == "a" and low or nil, saleCount = countKind == "s" and count or 0,
+                asking = kind == "l" and low or nil, askingCount = countKind == "l" and count or 0,
+            }
         end
     end
-    return keyById[itemId]
 end
 
-local function GetGuildData(itemLink)
-    local prices = AdvancedTraderData and AdvancedTraderData.guild
-    if not prices or not itemLink:find("item:%d") then return nil end
-    local key, itemId = GetGuildKey(itemLink)
-    local text = prices[key]
+local function GetClientSources(itemLink)
+    local sources = {}
+    local data = AT.GetClientData()
+    if not data or not itemLink:find("item:%d") then return sources end
+    local key, writKey = GetKeys(itemLink)
+    local text = data.items[key]
     if not text then
-        local otherKey = FindKeyById(itemId)
-        text = otherKey and prices[otherKey]
+        local itemId = key:match("^(%d+):0:0$")
+        text = itemId and FindCraftBagItem(data, itemId)
     end
-    if not text then return nil end
-    local price, count = text:match("^([%d.]+);(%d+)$")
-    price, count = tonumber(price), tonumber(count)
-    return price and { price = price, count = count }
+    if text then ParseSources(text, sources) end
+    text = writKey and data.writs[writKey]
+    if text then ParseSources(text, sources) end
+    return sources
 end
 
 local function GetSuggested(source) return source.low and (source.low + source.high) / 2 end
@@ -130,11 +171,11 @@ local function Middle(sources, getter)
 end
 
 local function Compute(itemLink)
-    local sources = {}
-    sources[#sources + 1] = GetTTCData(itemLink)
-    sources[#sources + 1] = GetEsoHubData(itemLink)
+    local known = GetClientSources(itemLink)
+    local sources, guild = {}, known.G
+    sources[#sources + 1] = known.T or GetTTCData(itemLink)
+    sources[#sources + 1] = known.H or GetEsoHubData(itemLink)
 
-    local guild = GetGuildData(itemLink)
     local sales, listings = 0, 0
     for i = 1, #sources do
         sales = sales + sources[i].saleCount

@@ -19,5 +19,6 @@ Suggest.lua
 AGS.lua
 Tooltip.lua
 History.lua
+Items.lua
 Settings.lua
 Main.lua

@@ -2,7 +2,7 @@ unit Trader.Worker;
 
 {
   Trader.Worker - the background thread that does all the work: waits for the game to save its history files, reads the changed ones, stores new
-  sales, calculates prices and writes the price file.
+  sales, calculates prices, adds those of ESO-Hub and Tamriel Trade Centre and writes the price file.
 
   The game writes the files on loading screens and on /reloadui, and loads the price file at login and on /reloadui.
 }
@@ -11,7 +11,7 @@ interface
 
 uses
   Winapi.Windows, System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, Trader.Log, Trader.HistoryFile, Trader.GameFiles,
-  Trader.Prices, dmmain;
+  Trader.Prices, Trader.Sites, Trader.ItemFacts, dmmain;
 
 type
   TGuildStatus = record
@@ -50,17 +50,24 @@ type
     FStamps: TDictionary<string, TFileStamp>;
     FFacts: TAddonFacts;
     FFactsStamp: TFileStamp;
+    FItemFacts: TItemFacts;
+    FSiteStamps: string; // names, sizes and times of the sites' files that the current price file was made from
     FData: TDataModuleMain;
     procedure PublishStatus(ABusy: Boolean; const ASummary: string);
     function StampOf(const AFileName: string): TFileStamp;
     function WaitOrStop(AMilliseconds: Cardinal): Boolean;
     // Returns True when an account or a guild name was added, so that known sales have to be looked at again.
-    function LoadFacts: Boolean;
+    function LoadFacts(out ANewItems: Integer): Boolean;
+    function CurrentSiteStamps: string;
+    // Both return False when the files are there but could not be read. The object is nil when the site's files are not there.
+    function LoadEsoHub(out APrices: TEsoHubPrices): Boolean;
+    function LoadTtc(out APrices: TTtcPrices): Boolean;
     function GuildName(AGuildId: Int64): string;
     // Returns nil when the file could not be read; the reason is in the log and in the guild's status.
     function ReadHistoryFile(const AFileName: string): THistoryFile;
     function ProcessFile(const AFileName: string; out AAdded: Integer): Boolean;
-    procedure UpdatePrices;
+    // Returns False when the price file could not be brought up to date and has to be tried again.
+    function UpdatePrices: Boolean;
     procedure Process(AReadAll: Boolean);
     procedure WatchLoop;
   protected
@@ -76,7 +83,7 @@ type
 implementation
 
 uses
-  System.IOUtils, System.DateUtils, System.Types;
+  System.IOUtils, System.DateUtils, System.Types, Trader.LuaText, Trader.Market;
 
 const
   SETTLE_MS = 2000; // the game writes several files one after the other
@@ -96,6 +103,7 @@ begin
   FGuilds := TDictionary<Int64, TGuildStatus>.Create;
   FStamps := TDictionary<string, TFileStamp>.Create;
   FFacts := TAddonFacts.Create;
+  FItemFacts := TItemFacts.Create;
   FStatus.Summary := 'Starting';
   inherited Create(False);
 end;
@@ -104,6 +112,7 @@ destructor TTraderWorker.Destroy;
 begin
   Stop;
   WaitFor;
+  FItemFacts.Free;
   FFacts.Free;
   FStamps.Free;
   FGuilds.Free;
@@ -170,13 +179,14 @@ begin
   end; // if FindFirst(AFileName, faAnyFile, Search) = 0 then
 end;
 
-function TTraderWorker.LoadFacts: Boolean;
+function TTraderWorker.LoadFacts(out ANewItems: Integer): Boolean;
 var
   FileName, AccountsBefore: string;
   Stamp: TFileStamp;
-  I, NamesBefore: Integer;
+  I, NamesBefore, Unread: Integer;
 begin
   Result := False;
+  ANewItems := 0;
   FileName := SavedVariablesFile(FLiveFolder);
   Stamp := StampOf(FileName);
   if (Stamp.Size = FFactsStamp.Size) and (Stamp.Modified = FFactsStamp.Modified) then
@@ -195,6 +205,15 @@ begin
     FLog.Detail(Format('Read %s: %d account(s), %d guild name(s)', [FileName, FFacts.Accounts.Count, FFacts.GuildNames.Count]));
     for I := 0 to FFacts.Accounts.Count - 1 do
       FLog.Detail('  Own account: @' + FFacts.Accounts[I]);
+    if FFacts.ItemAnswers.Count > 0 then
+    begin
+      ANewItems := FData.StoreItemFacts(FFacts.ItemAnswers, FItemFacts, Unread);
+      FLog.Detail(Format('  %d answer(s) about items, %d of them new', [FFacts.ItemAnswers.Count, ANewItems]));
+      if ANewItems > 0 then
+        FLog.Info(Format('The game named %.0n item(s); %.0n known now', [ANewItems + 0.0, FItemFacts.Items.Count + 0.0]));
+      if Unread > 0 then
+        FLog.Warning(Format('%d answer(s) about items were not understood', [Unread]));
+    end; // if FFacts.ItemAnswers.Count > 0 then
     if FFacts.Accounts.Count = 0 then
       FLog.Warning('No account found in ' + FileName + ', so own sales cannot be recognized.');
   except
@@ -291,7 +310,7 @@ begin
     if Outside > 0 then
       FLog.Warning(Format('%s: %d sale(s) lie outside the periods the file says it covers', [GuildName(History.GuildId), Outside]));
 
-    Stored := FData.StoreSales(History, FFacts, AddedKeys);
+    Stored := FData.StoreSales(History, FFacts, AddedKeys, FItemFacts);
     AAdded := Stored.Added;
     Since := DateTimeToUnix(Now, False) - PRICE_DAYS * SECONDS_PER_DAY;
 
@@ -322,12 +341,95 @@ begin
   end;
 end;
 
-procedure TTraderWorker.UpdatePrices;
+function TTraderWorker.CurrentSiteStamps: string;
+var
+  FileName: string;
+  Stamp: TFileStamp;
+begin
+  // Never empty, so that it differs from the start value even when neither site is there.
+  Result := FFacts.Region;
+  for FileName in EsoHubPriceFiles(FLiveFolder, FFacts.Region) + [TtcPriceFile(FLiveFolder, FFacts.Region), TtcNameFile(FLiveFolder)] do
+  begin
+    Stamp := StampOf(FileName);
+    Result := Result + Format('|%s;%d;%s', [TPath.GetFileName(FileName), Stamp.Size, DateToISO8601(Stamp.Modified)]);
+  end; // for FileName in ... do
+end;
+
+function TTraderWorker.LoadEsoHub(out APrices: TEsoHubPrices): Boolean;
+var
+  FileName: string;
+  Files: TArray<string>;
+begin
+  Result := True;
+  APrices := nil;
+  Files := EsoHubPriceFiles(FLiveFolder, FFacts.Region);
+  if Length(Files) = 0 then
+  begin
+    FLog.Detail('No ESO-Hub price files; going on without them');
+    Exit;
+  end; // if Length(Files) = 0 then
+  APrices := TEsoHubPrices.Create;
+  try
+    for FileName in Files do
+    begin
+      FLog.Detail('Reading ' + FileName);
+      APrices.LoadFromBytes(LoadSharedFile(FileName));
+    end; // for FileName in Files do
+    FLog.Detail(Format('  ESO-Hub: %d item price(s) of %s', [APrices.Prices.Count, DateTimeToStr(UnixToDateTime(APrices.Updated, False))]));
+  except
+    on E: Exception do
+    begin
+      FreeAndNil(APrices);
+      if not ((E is ELuaText) or (E is EStreamError) or (E is EOSError)) then
+        raise;
+      FLog.Warning('Could not read ESO-Hub''s prices: ' + E.Message + '. Most likely their program is just writing them; the next check tries again.');
+      Result := False;
+    end; // on E: Exception do
+  end;
+end;
+
+function TTraderWorker.LoadTtc(out APrices: TTtcPrices): Boolean;
+var
+  PriceName, ItemName: string;
+begin
+  Result := True;
+  APrices := nil;
+  PriceName := TtcPriceFile(FLiveFolder, FFacts.Region);
+  ItemName := TtcNameFile(FLiveFolder);
+  if not (TFile.Exists(PriceName) and TFile.Exists(ItemName)) then
+  begin
+    FLog.Detail('No Tamriel Trade Centre price files; going on without them');
+    Exit;
+  end; // if not (TFile.Exists(PriceName) and TFile.Exists(ItemName)) then
+  APrices := TTtcPrices.Create;
+  try
+    FLog.Detail('Reading ' + PriceName);
+    APrices.LoadPrices(LoadSharedFile(PriceName));
+    FLog.Detail('Reading ' + ItemName);
+    APrices.LoadNames(LoadSharedFile(ItemName));
+    FLog.Detail(Format('  Tamriel Trade Centre: %d price(s) of %s', [APrices.Prices.Count, DateTimeToStr(UnixToDateTime(APrices.Updated, False))]));
+  except
+    on E: Exception do
+    begin
+      FreeAndNil(APrices);
+      if not ((E is ELuaText) or (E is EStreamError) or (E is EOSError)) then
+        raise;
+      FLog.Warning('Could not read Tamriel Trade Centre''s prices: ' + E.Message +
+        '. Most likely their program is just writing them; the next check tries again.');
+      Result := False;
+    end; // on E: Exception do
+  end;
+end;
+
+function TTraderWorker.UpdatePrices: Boolean;
 var
   Calculator: TPriceCalculator;
   Prices: TArray<TGuildPrice>;
   Price: TGuildPrice;
-  Sales, Frequent, Dropped: Integer;
+  Sales, Dropped: Integer;
+  EsoHub: TEsoHubPrices;
+  Ttc: TTtcPrices;
+  Content: TPriceFileContent;
 begin
   Calculator := TPriceCalculator.Create;
   try
@@ -337,24 +439,40 @@ begin
     Calculator.Free;
   end;
 
-  Frequent := 0;
   Dropped := 0;
   for Price in Prices do
   begin
-    if Price.Sales >= 5 then
-      Inc(Frequent);
     Inc(Dropped, Price.Dropped);
     if FLog.Verbose then
-      FLog.Detail(Format('  Price %s: %.2f from %d sale(s), median %.2f, %d extreme(s) left out', [Price.ItemKey, Price.Price, Price.Sales,
-        Price.Median, Price.Dropped]));
+      FLog.Detail(Format('  Your guilds: %s %.2f from %d sale(s), median %.2f, %d extreme(s) left out', [FItemFacts.Describe(Price.ItemKey),
+        Price.Price, Price.Sales, Price.Median, Price.Dropped]));
   end; // for Price in Prices do
 
-  if WritePriceFile(FLiveFolder, Prices, Now) then
-    FLog.Info(Format('Prices written: %.0n item(s) from %.0n sale(s) of the last %d days, %.0n item(s) with 5 or more sales, ' +
-      '%d extreme sale(s) left out. The game loads them at the next login or /reloadui.',
-      [Length(Prices) + 0.0, Sales + 0.0, PRICE_DAYS, Frequent + 0.0, Dropped]))
+  EsoHub := nil;
+  Ttc := nil;
+  try
+    // The sites' data is not kept in memory; it is only needed here, and reading it takes less than a second.
+    Result := LoadEsoHub(EsoHub) and LoadTtc(Ttc);
+    if not Result then
+      Exit; // the last price file stays; it is better than one without that site
+    Content.Region := FFacts.Region;
+    Content.Market := BuildMarket(Prices, EsoHub, Ttc, FItemFacts);
+  finally
+    Ttc.Free;
+    EsoHub.Free;
+  end;
+
+  if WritePriceFile(FLiveFolder, Content, Now) then
+  begin
+    FLog.Info(Format('Prices written: %.0n item(s); %.0n priced by ESO-Hub, %.0n by TTC, %.0n by your guilds (%.0n sale(s) of the last %d days, ' +
+      '%d extreme one(s) left out). The game loads them at the next login or /reloadui.', [Length(Content.Market.Items) + 0.0,
+      Content.Market.FromEsoHub + 0.0, Content.Market.FromTtc + 0.0, Content.Market.FromGuilds + 0.0, Sales + 0.0, PRICE_DAYS, Dropped]));
+    if Content.Market.Open > 0 then
+      FLog.Info(Format('%.0n item(s) have no name yet, which TTC''s prices need. The game will be asked for %.0n of them.',
+        [Content.Market.Open + 0.0, Length(Content.Market.Wanted) + 0.0]));
+  end // if WritePriceFile(FLiveFolder, Content, Now) then
   else
-    FLog.Detail(Format('Prices unchanged: %d item(s) from %d sale(s)', [Length(Prices), Sales]));
+    FLog.Detail(Format('Prices unchanged: %d item(s)', [Length(Content.Market.Items)]));
 end;
 
 procedure TTraderWorker.Process(AReadAll: Boolean);
@@ -362,7 +480,8 @@ var
   FileName: string;
   Files: TStringDynArray;
   Stamp, Before: TFileStamp;
-  Added, TotalAdded, ReadCount: Integer;
+  Added, TotalAdded, ReadCount, NewItems: Integer;
+  SiteStamps: string;
   Started: UInt64;
 begin
   if not TDirectory.Exists(HistoryFolder(FLiveFolder)) then
@@ -374,7 +493,7 @@ begin
 
   Started := GetTickCount64;
   PublishStatus(True, 'Reading');
-  if LoadFacts then
+  if LoadFacts(NewItems) then
     AReadAll := True;
   TotalAdded := 0;
   ReadCount := 0;
@@ -397,8 +516,14 @@ begin
     end; // if ProcessFile(FileName, Added) then
   end; // for FileName in Files do
 
-  if ReadCount > 0 then
-    UpdatePrices;
+  SiteStamps := CurrentSiteStamps;
+  if (ReadCount > 0) or (NewItems > 0) or (SiteStamps <> FSiteStamps) then
+  begin
+    if UpdatePrices then
+      FSiteStamps := SiteStamps
+    else
+      FSiteStamps := ''; // so that the next check tries again
+  end; // if (ReadCount > 0) or ...
   FLog.Detail(Format('Done in %d ms: %d of %d file(s) read, %d new sale(s)', [GetTickCount64 - Started, ReadCount, Length(Files), TotalAdded]));
   PublishStatus(False, Format('Last checked %s', [TimeToStr(Now)]));
 end;
@@ -483,6 +608,8 @@ begin
     FData := TDataModuleMain.Create(nil);
     try
       FData.OpenDatabase(FDatabaseName);
+      FData.LoadItemFacts(FItemFacts);
+      FLog.Detail(Format('%d item name(s) in the database', [FItemFacts.Items.Count]));
       try
         Process(True);
       except

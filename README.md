@@ -14,16 +14,21 @@ An Elder Scrolls Online addon that replaces Master Merchant's trading features w
   `/athistory full` goes back over the whole 30 days the server keeps.
 
 The price is the middle of the suggested price range, averaged over TTC and ESO-Hub when both have
-one. Without a suggested price it is the sale average, and without sales the average asking price.
-Either site is enough. Keep them up to date with their desktop clients.
+one. Without a suggested price it is the sale average, then what your own guilds sold it for, and as
+a last resort the average asking price. Any one source is enough. TTC's and ESO-Hub's desktop clients
+keep their prices up to date.
 
 ## Client
 
 `client/` is a small Windows tray program (Delphi 13) that does the heavy work outside the game: it
 reads the game's guild history files whenever the game saves them, keeps every guild sale once in its
-own database, and writes the average prices as the addon `AdvancedTraderData`, which AdvancedTrader
-uses for items TTC and ESO-Hub have no sales of. It only reads the game's files. Other players' names
-are not stored.
+own database, adds the price files of TTC and ESO-Hub, and writes everything as one small addon,
+`AdvancedTraderData`. TTC's and ESO-Hub's own addons can then be turned off in game. It only reads the
+game's and the sites' files. Other players' names are not stored.
+
+TTC's prices are sorted by item name, which only the game knows. The client lists the items it can't
+name, AdvancedTrader looks them up a few at a time while you play, and the client reads the answers
+when the game saves them. Each item is asked for once. This part needs the game in English.
 
 The Log page shows what it does; Options has a verbose switch. `client\build.cmd` builds it and runs
 its tests (needs UniDAC, OptionsComponentv2 and common_delphi_units).
@@ -41,6 +46,9 @@ AwesomeGuildStore (which requires LibHistoire) keep loading. See the comment at 
 - `luajit scripts/check.lua` and `python -I scripts/check_lua.py` are the offline checks.
 - `luajit scripts/test_history.lua` runs the history requester against a simulated server, and
   `luajit scripts/test_price.lua` checks the price order and the sell tab.
+- `luajit scripts/test_items.lua` checks how the client's questions about items are answered.
+- `luajit scripts/test_market.lua` compares the client's price file with the sites' real files; see the
+  top of the file.
 
 ## Credits
 

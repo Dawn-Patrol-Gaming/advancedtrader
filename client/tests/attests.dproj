@@ -124,6 +124,12 @@
         <DCCReference Include="..\Trader.HistoryFile.pas"/>
         <DCCReference Include="..\Trader.Prices.pas"/>
         <DCCReference Include="..\Trader.GameFiles.pas"/>
+        <DCCReference Include="..\Trader.LuaText.pas"/>
+        <DCCReference Include="..\Trader.ItemFacts.pas"/>
+        <DCCReference Include="..\Trader.Sites.pas"/>
+        <DCCReference Include="..\Trader.Market.pas"/>
+        <DCCReference Include="..\Trader.Log.pas"/>
+        <DCCReference Include="..\Trader.Worker.pas"/>
         <DCCReference Include="..\dmmain.pas">
             <Form>DataModuleMain</Form>
             <FormType>dfm</FormType>

@@ -1,7 +1,7 @@
 unit dmmain;
 
 {
-  dmmain - the client's SQLite database: every guild sale once, by its event id.
+  dmmain - the client's SQLite database: every guild sale once, by its event id, and what the game said about items.
 
   NOTE: the module is created, used and freed by the worker thread only. The window gets its numbers from the worker, never from here.
   NOTE: other players' names are not stored. A sale only records whether it was the user's own.
@@ -11,7 +11,7 @@ interface
 
 uses
   System.SysUtils, System.Classes, System.Generics.Collections, Data.DB, MemDS, DBAccess, Uni, UniProvider, SQLiteUniProvider,
-  Trader.HistoryFile, Trader.GameFiles, Trader.Prices;
+  Trader.HistoryFile, Trader.GameFiles, Trader.Prices, Trader.ItemFacts;
 
 type
   TStoreResult = record
@@ -40,16 +40,23 @@ type
     UniQueryGuildCount: TUniQuery;
     UniQueryOwnSales: TUniQuery;
     UniQuerySchemaVersion: TUniQuery;
+    UniQueryInsertFact: TUniQuery;
+    UniQueryFacts: TUniQuery;
   private
     // Per server: event id -> own sale. Saves asking the database about thousands of known sales on every read.
     FKnown: TObjectDictionary<string, TDictionary<Int64, Boolean>>;
     procedure CreateSchema;
+    procedure CreateSalesTable;
     function KnownSales(const AServer: string): TDictionary<Int64, Boolean>;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure OpenDatabase(const AFileName: string);
-    function StoreSales(AFile: THistoryFile; AFacts: TAddonFacts; AAddedKeys: TStrings = nil): TStoreResult;
+    function StoreSales(AFile: THistoryFile; AFacts: TAddonFacts; AAddedKeys: TStrings = nil;
+      AItemFacts: TItemFacts = nil): TStoreResult;
+    procedure LoadItemFacts(AItemFacts: TItemFacts);
+    // Returns the number of answers not known before; AUnread counts lines that are no answers.
+    function StoreItemFacts(AAnswers: TStrings; AItemFacts: TItemFacts; out AUnread: Integer): Integer;
     // Returns the number of sales handed over.
     function CollectSales(ASince: Int64; ACalculator: TPriceCalculator): Integer;
     function CountGuildSales(const AServer: string; AGuildId: Int64): Integer;
@@ -66,7 +73,7 @@ uses
 {$R *.dfm}
 
 const
-  SCHEMA_VERSION = 1;
+  SCHEMA_VERSION = 2;
 
 constructor TDataModuleMain.Create(AOwner: TComponent);
 begin
@@ -110,9 +117,16 @@ begin
   if Version > SCHEMA_VERSION then
     raise Exception.CreateFmt('The database was made by a newer version of this program (schema %d, this program knows %d)',
       [Version, SCHEMA_VERSION]);
-  if Version = SCHEMA_VERSION then
-    Exit;
+  if Version < 1 then
+    CreateSalesTable;
+  if Version < 2 then
+    UniConnection.ExecSQL('CREATE TABLE item_facts (answer TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID'); // lines as in Trader.ItemFacts
+  if Version < SCHEMA_VERSION then
+    UniConnection.ExecSQL('PRAGMA user_version = ' + IntToStr(SCHEMA_VERSION));
+end;
 
+procedure TDataModuleMain.CreateSalesTable;
+begin
   UniConnection.ExecSQL('CREATE TABLE sales (' +
     'server TEXT NOT NULL, ' +
     'event_id INTEGER NOT NULL, ' +
@@ -128,7 +142,47 @@ begin
   UniConnection.ExecSQL('CREATE INDEX sales_time ON sales (sale_time)');
   UniConnection.ExecSQL('CREATE INDEX sales_guild ON sales (server, guild_id)');
   UniConnection.ExecSQL('CREATE INDEX sales_own ON sales (sale_time) WHERE own = 1');
-  UniConnection.ExecSQL('PRAGMA user_version = ' + IntToStr(SCHEMA_VERSION));
+end;
+
+procedure TDataModuleMain.LoadItemFacts(AItemFacts: TItemFacts);
+var
+  IsNew: Boolean;
+begin
+  UniQueryFacts.Open;
+  try
+    while not UniQueryFacts.Eof do
+    begin
+      AItemFacts.AddAnswer(UniQueryFacts.Fields[0].AsString, IsNew);
+      UniQueryFacts.Next;
+    end; // while not UniQueryFacts.Eof do
+  finally
+    UniQueryFacts.Close;
+  end;
+end;
+
+function TDataModuleMain.StoreItemFacts(AAnswers: TStrings; AItemFacts: TItemFacts; out AUnread: Integer): Integer;
+var
+  Answer: string;
+  IsNew: Boolean;
+begin
+  Result := 0;
+  AUnread := 0;
+  UniConnection.StartTransaction;
+  try
+    for Answer in AAnswers do
+      if not AItemFacts.AddAnswer(Answer, IsNew) then
+        Inc(AUnread)
+      else if IsNew then
+      begin
+        UniQueryInsertFact.ParamByName('answer').AsString := Answer;
+        UniQueryInsertFact.ExecSQL;
+        Inc(Result);
+      end; // else if IsNew then
+    UniConnection.Commit;
+  except
+    UniConnection.Rollback;
+    raise;
+  end;
 end;
 
 function TDataModuleMain.KnownSales(const AServer: string): TDictionary<Int64, Boolean>;
@@ -150,11 +204,13 @@ begin
   end;
 end;
 
-function TDataModuleMain.StoreSales(AFile: THistoryFile; AFacts: TAddonFacts; AAddedKeys: TStrings = nil): TStoreResult;
+function TDataModuleMain.StoreSales(AFile: THistoryFile; AFacts: TAddonFacts; AAddedKeys: TStrings = nil;
+  AItemFacts: TItemFacts = nil): TStoreResult;
 var
   Known: TDictionary<Int64, Boolean>;
   Sale: TSaleRecord;
   Own, WasOwn: Boolean;
+  ItemName: string;
 begin
   Result := Default(TStoreResult);
   Known := KnownSales(AFile.Server);
@@ -194,7 +250,12 @@ begin
       if Own then
         Inc(Result.Own);
       if Assigned(AAddedKeys) then
-        AAddedKeys.Add(Format('%d x %s for %d', [Sale.Quantity, Sale.ItemKey, Sale.Price]));
+      begin
+        ItemName := Sale.ItemKey;
+        if Assigned(AItemFacts) then
+          ItemName := AItemFacts.Describe(Sale.ItemKey);
+        AAddedKeys.Add(Format('%d x %s for %d', [Sale.Quantity, ItemName, Sale.Price]));
+      end; // if Assigned(AAddedKeys) then
     end; // for Sale in AFile.Sales do
     UniConnection.Commit;
   except

@@ -57,8 +57,14 @@ Check("description", AdvancedTrader.DescribePrice("both"), "suggested price, 901
 -- Guild sales ----------------------------------------------------------------------------------
 local TAIL = ":0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0"
 local function Link(item) return "|H1:item:" .. item .. TAIL .. "|h|h" end
-AdvancedTraderData = { guild = { ["71198:30:1"] = "45.5;57", ["500:363:50"] = "900;3", ["600:30:1"] = "7;2", ["600:31:1"] = "9;2",
-    ["119680:5:1:49:188:4:161:11:59:72000"] = "2000;4", ["76827:308:50:0:0:0:0:0:0:197376"] = "200;9" } }
+AdvancedTraderData = { format = 2, region = "NA", subtypes = "30 31", items = {
+    ["71198:30:1"] = "Ga45.5s57", ["500:363:50"] = "Ga900s3", ["600:30:1"] = "Ga7s2", ["600:31:1"] = "Ga9s2",
+    ["119680:5:1:49:188:4:161:11:59:90000"] = "Ga2000s4", ["76827:308:50:0:0:0:0:0:0:197376"] = "Ga200s9",
+    ["700:30:1"] = "Tr640-800s1483Hr700-750s120Ga690.5s43", ["701:30:1"] = "Tl90l8Ha70s2", ["702:30:1"] = "Hr100s5",
+    ["703:30:1"] = "Tl30l4Hl50l6",
+}, writs = {
+    ["119680:5:1:49:188:4:11:7"] = "Ta3000s6", ["119705:5:1:199:19:3:1:0:5"] = "Tl700l2",
+} }
 ttc[Link("71198:30:1")] = { Avg = 90, EntryCount = 8 }
 hub[Link("500:363:50")] = { averageSales = 700, numberOfSales = 2 }
 Price = LoadPrices(true, true)
@@ -71,13 +77,39 @@ Check("both suggest: sources line", AdvancedTrader.DescribeSources("both"), "TTC
 Check("craft bag link without subtype and level", Price(Link("71198:0:0")), 45.5)
 Check("  not when the item exists in two qualities", Price(Link("600:0:0")), nil)
 Check("  not for another level of gear", Price(Link("500:360:50")), nil)
-Check("master writ", Price("|H1:item:119680:5:1:0:0:0:49:188:4:161:11:59:0:0:0:0:0:0:0:0:72000|h|h"), 2000)
+Check("master writ", Price("|H1:item:119680:5:1:0:0:0:49:188:4:161:11:59:0:0:0:0:0:0:0:0:90000|h|h"), 2000)
 Check("another master writ of the same kind", Price("|H1:item:119680:5:1:0:0:0:50:188:4:161:11:59:0:0:0:0:0:0:0:0:72000|h|h"), nil)
 Check("potion", Price("|H1:item:76827:308:50:0:0:0:0:0:0:0:0:0:0:0:0:36:1:0:0:0:197376|h|h"), 200)
 Check("enchanted gear is found by its base item", Price("|H1:item:500:363:50:45870:359:50:0:0:0:0:0:0:0:0:0:5:0:0:0:10000:0|h|h"), 900)
 Check("two quality levels each have their price", Price(Link("600:31:1")), 9)
 Price = LoadPrices(false, false)
 Check("guild sales alone", Price(Link("71198:30:1")), 45.5)
+
+-- Everything from the client's file, without TTC's and ESO-Hub's addons ---------------------------
+Check("three sources: middle of the range middles", Price(Link("700:30:1")), (720 + 725) / 2)
+Check("  count is all known sales", select(2, Price(Link("700:30:1"))), 1603)
+Check("  sources line", AdvancedTrader.DescribeSources(Link("700:30:1")), "TTC 640 to 800, ESO-Hub 700 to 750, your guilds 691 (43 sold)")
+Check("a sales average beats an asking price", Price(Link("701:30:1")), 70)
+Check("  count leaves the listings out", AdvancedTrader.DescribePrice(Link("701:30:1")), "average price, 2 sales")
+Check("range with one number", AdvancedTrader.DescribeSources(Link("702:30:1")), "ESO-Hub 100")
+Check("asking prices only", Price(Link("703:30:1")), 40)
+Check("  count is listings", AdvancedTrader.DescribePrice(Link("703:30:1")), "average asking price, 10 listings")
+Check("master writ priced by TTC", Price("|H1:item:119680:5:1:0:0:0:49:188:4:161:11:59:0:0:0:0:0:0:0:0:72000|h|h"), 3000)
+Check("  another set and style, never listed", Price("|H1:item:119680:5:1:0:0:0:49:188:4:99:11:1:0:0:0:0:0:0:0:0:69000|h|h"), 3000)
+Check("  another trait", Price("|H1:item:119680:5:1:0:0:0:49:188:4:161:12:59:0:0:0:0:0:0:0:0:72000|h|h"), nil)
+Check("  other vouchers", Price("|H1:item:119680:5:1:0:0:0:49:188:4:161:11:59:0:0:0:0:0:0:0:0:82000|h|h"), nil)
+Check("alchemy writ", Price("|H1:item:119705:5:1:0:0:0:199:19:3:1:0:0:0:0:0:0:0:0:0:0:50000|h|h"), 700)
+ttc[Link("702:30:1")] = { SuggestedPrice = 160 }
+ttc[Link("700:30:1")] = { SuggestedPrice = 1 }
+Price = LoadPrices(true, true)
+Check("TTC's addon fills in what the client doesn't have", Price(Link("702:30:1")), (180 + 100) / 2)
+Check("  and is not asked otherwise", Price(Link("700:30:1")), 722.5)
+AdvancedTraderData.region = "EU"
+Price = LoadPrices(false, false)
+Check("file of the other megaserver is ignored", Price(Link("700:30:1")), nil)
+AdvancedTraderData = { guild = { ["700:30:1"] = "5;5" } }
+Price = LoadPrices(false, false)
+Check("file of an older client is ignored", Price(Link("700:30:1")), nil)
 AdvancedTraderData = nil
 
 Price = LoadPrices(true, false)
