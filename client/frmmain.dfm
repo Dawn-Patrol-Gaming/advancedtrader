@@ -248,14 +248,14 @@ object FormMain: TFormMain
         432)
       object LabelEsoFolder: TLabel
         Left = 16
-        Top = 144
+        Top = 168
         Width = 266
         Height = 15
         Caption = 'ESO folder ("live" inside "Elder Scrolls Online"):'
       end
       object LabelEsoFolderHint: TLabel
         Left = 16
-        Top = 194
+        Top = 218
         Width = 86
         Height = 15
         Caption = 'Leave empty for'
@@ -303,31 +303,41 @@ object FormMain: TFormMain
           's old, by running their programs for a moment'
         TabOrder = 4
       end
+      object CheckBoxUpdateSitesAtGameStart: TCheckBox
+        Left = 16
+        Top = 136
+        Width = 737
+        Height = 17
+        Caption =
+          'Also run their programs each time ESO is started, however old th' +
+          'e prices are'
+        TabOrder = 5
+      end
       object EditEsoFolder: TEdit
         Left = 16
-        Top = 165
+        Top = 189
         Width = 873
         Height = 23
         Anchors = [akLeft, akTop, akRight]
-        TabOrder = 5
+        TabOrder = 6
       end
       object ButtonBrowse: TButton
         Left = 895
-        Top = 164
+        Top = 188
         Width = 82
         Height = 25
         Anchors = [akTop, akRight]
         Caption = 'Browse...'
-        TabOrder = 6
+        TabOrder = 7
         OnClick = ButtonBrowseClick
       end
       object ButtonSave: TButton
         Left = 16
-        Top = 228
+        Top = 252
         Width = 97
         Height = 25
         Caption = 'Save options'
-        TabOrder = 7
+        TabOrder = 8
         OnClick = ButtonSaveClick
       end
     end

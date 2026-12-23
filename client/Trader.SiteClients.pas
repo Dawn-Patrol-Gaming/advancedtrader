@@ -1,8 +1,8 @@
 unit Trader.SiteClients;
 
 {
-  Trader.SiteClients - starts the programs of ESO-Hub and Tamriel Trade Centre when their prices are old, waits for the new files and closes the
-  programs again.
+  Trader.SiteClients - starts the programs of ESO-Hub and Tamriel Trade Centre when their prices are old or when the game starts, waits for the new
+  files and closes the programs again.
 
   Only what was started here is ever closed. Each program runs in a job object of its own, which also holds everything the program starts: ESO-Hub's
   .exe only starts its javaw.exe and ends, and TTC's program can replace itself through its AutoUpdate.exe.
@@ -19,6 +19,23 @@ const
   MAX_PRICE_AGE_HOURS = 20;
 
 type
+  // stGameStart: once each time the game is started, however old the prices are.
+  TSiteTrigger = (stOldPrices, stGameStart);
+  TSiteTriggers = set of TSiteTrigger;
+
+  // Notices that the game has been started.
+  TGameWatch = class
+  private
+    FProcessId: Cardinal; // of the running game; 0 when it is not running
+  public
+    class var GameFileName: string;
+    class constructor Create;
+    // A game that is running already does not count as started.
+    constructor Create;
+    // True once for each start of the game. To be called every few seconds.
+    function HasStarted: Boolean;
+  end;
+
   TSiteClient = record
     Site: string;
     FileName: string;
@@ -69,10 +86,12 @@ type
       Attempted: Boolean;
       LastAttempt: UInt64;
       ToldRunning: Boolean; // that somebody else's is running; once is enough in the log
+      ForOldPrices: Boolean; // what it was started for, else for the start of the game
     end;
   private
     FLog: TTraderLog;
     FSites: TArray<TSiteState>;
+    procedure StartSite(var ASite: TSiteState; const AReason: string);
     function StepSite(var ASite: TSiteState): Boolean;
   public
     class var Times: TSiteClientTimes;
@@ -82,6 +101,7 @@ type
     destructor Destroy; override;
     // AUpdated: unix time of the prices at hand, 0 when there are none.
     procedure StartIfOld(const ASite: string; AUpdated: Int64);
+    procedure StartForGame;
     // To be called about every second while Active. Returns True when there are new files to read. That is long before the program is closed: the
     // user may be logging in right now, and the game reads the price file only then.
     function Step: Boolean;
@@ -137,6 +157,54 @@ begin
   finally
     CloseHandle(Process);
   end;
+end;
+
+// Returns 0 when no program with this file name is running.
+function FindProcess(const AFileName: string): Cardinal;
+var
+  Snapshot: THandle;
+  Entry: TProcessEntry32;
+  Found: Boolean;
+begin
+  Result := 0;
+  Snapshot := CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if Snapshot = INVALID_HANDLE_VALUE then
+    Exit;
+  try
+    Entry.dwSize := SizeOf(Entry);
+    Found := Process32First(Snapshot, Entry);
+    while Found and (Result = 0) do
+    begin
+      if SameText(Entry.szExeFile, AFileName) then
+        Result := Entry.th32ProcessID;
+      Found := Process32Next(Snapshot, Entry);
+    end; // while Found and (Result = 0) do
+  finally
+    CloseHandle(Snapshot);
+  end;
+end;
+
+{ TGameWatch }
+
+class constructor TGameWatch.Create;
+begin
+  GameFileName := 'eso64.exe'; // the game itself, not its launcher
+end;
+
+constructor TGameWatch.Create;
+begin
+  inherited Create;
+  FProcessId := FindProcess(GameFileName);
+end;
+
+function TGameWatch.HasStarted: Boolean;
+var
+  ProcessId: Cardinal;
+begin
+  ProcessId := FindProcess(GameFileName);
+  // Another number means that the game was closed and started again since the last look.
+  Result := (ProcessId <> 0) and (ProcessId <> FProcessId);
+  FProcessId := ProcessId;
 end;
 
 { TSiteClient }
@@ -328,6 +396,39 @@ begin
   inherited Destroy;
 end;
 
+procedure TSiteRefresh.StartSite(var ASite: TSiteState; const AReason: string);
+begin
+  ASite.ToldRunning := False;
+  ASite.Attempted := True;
+  ASite.LastAttempt := GetTickCount64;
+  FLog.Info(AReason);
+  FLog.Detail('  ' + ASite.Client.FileName + ' ' + ASite.Client.Parameters);
+  try
+    ASite.Running := TRunningClient.Create(ASite.Client);
+  except
+    on E: EOSError do
+      FLog.Warning(ASite.Client.FileName + ' could not be started: ' + E.Message);
+  end;
+end;
+
+procedure TSiteRefresh.StartForGame;
+var
+  I: Integer;
+begin
+  for I := 0 to High(FSites) do
+  begin
+    if Assigned(FSites[I].Running) or (not FSites[I].Client.Installed) then
+      Continue;
+    if FSites[I].Client.IsRunning then
+    begin
+      FLog.Info('The game has started. ' + FSites[I].Client.Site + '''s program is already running and is left alone.');
+      Continue;
+    end; // if FSites[I].Client.IsRunning then
+    FSites[I].ForOldPrices := False;
+    StartSite(FSites[I], 'The game has started; starting the program of ' + FSites[I].Client.Site);
+  end; // for I := 0 to High(FSites) do
+end;
+
 procedure TSiteRefresh.StartIfOld(const ASite: string; AUpdated: Int64);
 var
   I: Integer;
@@ -355,17 +456,8 @@ begin
       Continue;
     end; // if FSites[I].Client.IsRunning then
 
-    FSites[I].ToldRunning := False;
-    FSites[I].Attempted := True;
-    FSites[I].LastAttempt := GetTickCount64;
-    FLog.Info(Age + '; starting its program to update them');
-    FLog.Detail('  ' + FSites[I].Client.FileName + ' ' + FSites[I].Client.Parameters);
-    try
-      FSites[I].Running := TRunningClient.Create(FSites[I].Client);
-    except
-      on E: EOSError do
-        FLog.Warning(FSites[I].Client.FileName + ' could not be started: ' + E.Message);
-    end;
+    FSites[I].ForOldPrices := True;
+    StartSite(FSites[I], Age + '; starting its program to update them');
   end; // for I := 0 to High(FSites) do
 end;
 
@@ -404,8 +496,12 @@ begin
   if ASite.Running.HasNewFiles then
     FLog.Info(Format('%s''s program is done; %s after %d seconds', [ASite.Client.Site, Outcome, Ran div 1000]))
   else
-    FLog.Info(Format('%s''s program had nothing new; %s after %d seconds. The next try is in %d minutes at the earliest.', [ASite.Client.Site,
-      Outcome, Ran div 1000, Times.RetryMs div 60000]));
+  begin
+    Outcome := Format('%s''s program had nothing new; %s after %d seconds.', [ASite.Client.Site, Outcome, Ran div 1000]);
+    if ASite.ForOldPrices then
+      Outcome := Outcome + Format(' The next try is in %d minutes at the earliest.', [Times.RetryMs div 60000]);
+    FLog.Info(Outcome);
+  end; // else
   FreeAndNil(ASite.Running);
 end;
 

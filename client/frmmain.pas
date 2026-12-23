@@ -9,7 +9,7 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls,
-  Vcl.ExtCtrls, Vcl.Menus, options_comp, Trader.Log, Trader.OwnSales, Trader.Worker;
+  Vcl.ExtCtrls, Vcl.Menus, options_comp, Trader.Log, Trader.OwnSales, Trader.Worker, Trader.SiteClients;
 
 type
   TFormMain = class(TForm)
@@ -35,6 +35,7 @@ type
     CheckBoxStartWithWindows: TCheckBox;
     CheckBoxCloseToTray: TCheckBox;
     CheckBoxUpdateSites: TCheckBox;
+    CheckBoxUpdateSitesAtGameStart: TCheckBox;
     LabelEsoFolder: TLabel;
     EditEsoFolder: TEdit;
     ButtonBrowse: TButton;
@@ -79,6 +80,7 @@ type
     FSalesColumn: TSalesColumn;
     FSalesDescending: Boolean;
     procedure LoadOptions;
+    function SiteTriggers: TSiteTriggers;
     procedure StartWorker;
     procedure StopWorker;
     function LiveFolder: string;
@@ -112,7 +114,7 @@ implementation
 
 uses
   Winapi.CommCtrl, System.IOUtils, System.UITypes, System.Win.Registry, System.Generics.Collections, Common.App, Common.Options, Common.Shell,
-  Trader.GameFiles, Trader.SiteClients;
+  Trader.GameFiles;
 
 {$R *.dfm}
 
@@ -206,6 +208,11 @@ begin
     Options.OptionByName('UpdateSites').AsBoolean := True;
     Options.SaveToRegistry;
   end; // if not Options.OptionExists('UpdateSites') then
+  if not Options.OptionExists('UpdateSitesAtGameStart') then // added later
+  begin
+    Options.OptionByName('UpdateSitesAtGameStart').AsBoolean := True;
+    Options.SaveToRegistry;
+  end; // if not Options.OptionExists('UpdateSitesAtGameStart') then
   DisplayOptions(TabSheetOptions, Options);
 end;
 
@@ -216,15 +223,20 @@ begin
     Result := DefaultLiveFolder;
 end;
 
+function TFormMain.SiteTriggers: TSiteTriggers;
+begin
+  Result := [];
+  if Options.OptionByName('UpdateSites').AsBoolean then
+    Include(Result, stOldPrices);
+  if Options.OptionByName('UpdateSitesAtGameStart').AsBoolean then
+    Include(Result, stGameStart);
+end;
+
 procedure TFormMain.StartWorker;
-var
-  SiteClients: TArray<TSiteClient>;
 begin
   FSalesVersion := 0;
-  SiteClients := nil;
-  if Options.OptionByName('UpdateSites').AsBoolean then
-    SiteClients := [EsoHubClient(LiveFolder), TtcClient(LiveFolder)];
-  FWorker := TTraderWorker.Create(FLog, LiveFolder, TPath.Combine(DataFolder, 'sales.db'), SiteClients);
+  FWorker := TTraderWorker.Create(FLog, LiveFolder, TPath.Combine(DataFolder, 'sales.db'), [EsoHubClient(LiveFolder), TtcClient(LiveFolder)],
+    SiteTriggers);
 end;
 
 procedure TFormMain.StopWorker;
@@ -606,7 +618,7 @@ end;
 procedure TFormMain.ButtonSaveClick(Sender: TObject);
 var
   OldFolder, NewFolder: string;
-  UpdatedSites: Boolean;
+  OldTriggers: TSiteTriggers;
 begin
   NewFolder := Trim(EditEsoFolder.Text);
   if (NewFolder <> EmptyStr) and (not TDirectory.Exists(HistoryFolder(NewFolder))) then
@@ -617,13 +629,13 @@ begin
   end; // if (NewFolder <> EmptyStr) and ...
 
   OldFolder := LiveFolder;
-  UpdatedSites := Options.OptionByName('UpdateSites').AsBoolean;
+  OldTriggers := SiteTriggers;
   SaveOptions(TabSheetOptions, Options);
   Options.SaveToRegistry;
   SetAutoStart(CheckBoxStartWithWindows.Checked);
   FLogFileFailed := False;
   FLog.Info('Options saved');
-  if (not SameText(OldFolder, LiveFolder)) or (UpdatedSites <> CheckBoxUpdateSites.Checked) then
+  if (not SameText(OldFolder, LiveFolder)) or (OldTriggers <> SiteTriggers) then
   begin
     StopWorker;
     StartWorker;

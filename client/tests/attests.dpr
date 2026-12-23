@@ -756,9 +756,10 @@ var
   end;
 
 var
-  Client: TSiteClient;
+  Client, Game: TSiteClient;
   Refresh: TSiteRefresh;
   Other: TRunningClient;
+  Watch: TGameWatch;
 begin
   RealTimes := TSiteRefresh.Times;
   TSiteRefresh.Times.LeastRunMs := 1200;
@@ -799,9 +800,46 @@ begin
     Sleep(200);
     Check('  closed together with the client', not Client.IsRunning);
 
+    // The start of the game: once per start, whatever the age of the prices.
+    Client := StandIn('game start', 'wait');
+    Game := StandIn('game', 'wait');
+    TGameWatch.GameFileName := 'attests-game.exe';
+    Game.FileName := TPath.Combine(AFolder, TGameWatch.GameFileName);
+    TFile.Copy(ParamStr(0), Game.FileName);
+    Refresh := TSiteRefresh.Create(Log, [Client]);
+    Watch := TGameWatch.Create;
+    try
+      Check('game not running', not Watch.HasStarted);
+      Other := TRunningClient.Create(Game);
+      Check('game started: noticed', Watch.HasStarted);
+      Check('  once', not Watch.HasStarted);
+      FreeAndNil(Watch);
+      Watch := TGameWatch.Create;
+      Check('  not when it was running before', not Watch.HasStarted);
+      Refresh.StartForGame;
+      Check('  the site''s program is started', Client.IsRunning);
+      CheckNumber('  nothing new', RunToEnd(Refresh), 0);
+      Check('  no next try announced', Lines.Contains('The game has started; starting the program of game start') and
+        Lines.Contains('had nothing new') and (not Lines.Contains('The next try')), Lines);
+      Other.Quit;
+      Other.Free;
+      Sleep(200);
+      Check('game closed', not Watch.HasStarted);
+      Other := TRunningClient.Create(Game);
+      Check('game started again: noticed', Watch.HasStarted);
+      Refresh.StartForGame;
+      Check('  and the site''s program again, although it had just run', Refresh.Active);
+    finally
+      Watch.Free;
+      Refresh.Free;
+      Other.Quit;
+      Other.Free;
+    end;
+
     Client.FileName := TPath.Combine(AFolder, 'not there.exe');
     Refresh := TSiteRefresh.Create(Log, [Client]);
-    Refresh.StartIfOld('client closed', 0);
+    Refresh.StartIfOld(Client.Site, 0);
+    Refresh.StartForGame;
     Check('not installed: nothing happens', not Refresh.Active);
     Refresh.Free;
   finally
@@ -851,6 +889,70 @@ begin
     Check('  nothing left running', not Client.IsRunning);
   finally
     Worker.Free;
+    Log.Free;
+    TSiteRefresh.Times := RealTimes;
+  end;
+end;
+
+// The worker notices the game and runs the site's program, although the prices are new.
+procedure TestWorkerGameStart(const AFolder: string);
+var
+  Live, Lines: string;
+  Log: TTraderLog;
+  Worker: TTraderWorker;
+  Client, Game: TSiteClient;
+  RunningGame: TRunningClient;
+  RealTimes: TSiteClientTimes;
+
+  function WaitForLine(const AText: string; ATimeoutMs: Cardinal): Boolean;
+  var
+    Started: UInt64;
+  begin
+    Started := TThread.GetTickCount64;
+    repeat
+      Lines := Lines + string.Join(#10, Log.TakeLines) + #10;
+      Result := Lines.Contains(AText);
+      if not Result then
+        Sleep(50);
+    until Result or (TThread.GetTickCount64 - Started > ATimeoutMs);
+  end;
+
+begin
+  Live := TPath.Combine(AFolder, 'live');
+  TDirectory.CreateDirectory(TPath.Combine(Live, 'GuildHistory'));
+  Client := TtcClient(Live);
+  TDirectory.CreateDirectory(TPath.GetDirectoryName(Client.FileName));
+  TFile.Copy(ParamStr(0), Client.FileName);
+  Client.Parameters := Format('%s update "%s"', [STAND_IN, TtcPriceFile(Live, 'NA')]);
+  TFile.WriteAllText(TtcNameFile(Live), SAMPLE_NAMES);
+  TFile.WriteAllText(TtcPriceFile(Live, 'NA'), StringReplace(SAMPLE_TTC, '1700000001', IntToStr(DateTimeToUnix(Now, False)), []));
+  TGameWatch.GameFileName := 'attests-worker-game.exe';
+  Game := Client;
+  Game.FileName := TPath.Combine(AFolder, TGameWatch.GameFileName);
+  Game.Parameters := STAND_IN + ' wait';
+  TFile.Copy(ParamStr(0), Game.FileName);
+
+  RealTimes := TSiteRefresh.Times;
+  TSiteRefresh.Times.LeastRunMs := 1500;
+  TSiteRefresh.Times.SettleMs := 300;
+  RunningGame := nil;
+  Lines := '';
+  Log := TTraderLog.Create;
+  Worker := TTraderWorker.Create(Log, Live, TPath.Combine(AFolder, 'sales.db'), [Client], [stGameStart]);
+  try
+    Check('worker, game start: watching', WaitForLine('Watching', 5000), Lines);
+    Check('  nothing started before', not Client.IsRunning);
+    RunningGame := TRunningClient.Create(Game);
+    Check('  game noticed', WaitForLine('The game has started; starting the program of Tamriel Trade Centre', 8000), Lines);
+    Check('  new prices read', WaitForLine('has brought new prices', 5000), Lines);
+    Check('  program closed', WaitForLine('is done; it has been closed', 8000), Lines);
+    Lines := '';
+    Check('  not started again while the game runs', (not WaitForLine('The game has started', 7000)) and (not RunningGame.HasEnded), Lines);
+  finally
+    Worker.Free;
+    if Assigned(RunningGame) then
+      RunningGame.Quit;
+    RunningGame.Free;
     Log.Free;
     TSiteRefresh.Times := RealTimes;
   end;
@@ -1109,6 +1211,8 @@ begin
       TestSiteClients(TPath.Combine(Folder, 'clients'));
     if Wanted('refresh') then
       TestWorkerRefresh(TPath.Combine(Folder, 'refresh'));
+    if Wanted('game') then
+      TestWorkerGameStart(TPath.Combine(Folder, 'game'));
     if (ParamCount = 2) and SameText(ParamStr(1), '-sites') then
       RunRealSites(ParamStr(2));
     if (ParamCount >= 2) and SameText(ParamStr(1), '-real') then

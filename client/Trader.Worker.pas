@@ -55,6 +55,8 @@ type
     FEsoHubUpdated: Int64; // unix time of the prices last read; 0 when there are none
     FTtcUpdated: Int64;
     FSiteRefresh: TSiteRefresh;
+    FSiteTriggers: TSiteTriggers;
+    FGameWatch: TGameWatch; // nil without stGameStart
     FData: TDataModuleMain;
     FOwnSales: TArray<TOwnSaleRow>; // guarded by FStatusLock; replaced as a whole, never changed in place
     FOwnSalesVersion: Integer; // guarded by FStatusLock
@@ -79,12 +81,14 @@ type
     procedure Process(AReadAll: Boolean);
     procedure TryProcess(AReadAll: Boolean);
     procedure RefreshOldSites;
+    procedure CheckGameStart;
     procedure WatchLoop;
   protected
     procedure Execute; override;
   public
-    // ASiteClients: the programs that may be started when a site's prices are old; none by default.
-    constructor Create(ALog: TTraderLog; const ALiveFolder, ADatabaseName: string; const ASiteClients: TArray<TSiteClient> = nil);
+    // ASiteClients: the programs that may be started to update a site's prices; none by default. ATriggers: what they are started for.
+    constructor Create(ALog: TTraderLog; const ALiveFolder, ADatabaseName: string; const ASiteClients: TArray<TSiteClient> = nil;
+      ATriggers: TSiteTriggers = [stOldPrices]);
     destructor Destroy; override;
     procedure ReadNow;
     procedure Stop;
@@ -102,13 +106,18 @@ const
   SETTLE_MS = 2000; // the game writes several files one after the other
   RECHECK_MS = 60000; // look anyway, in case Windows did not report a change
   REFRESH_MS = 1000; // while a site's program is running
+  GAME_CHECK_MS = 5000; // how often to look whether the game has been started
   READ_ATTEMPTS = 5;
   RETRY_MS = 1000;
   SECONDS_PER_DAY = 24 * 60 * 60;
 
-constructor TTraderWorker.Create(ALog: TTraderLog; const ALiveFolder, ADatabaseName: string; const ASiteClients: TArray<TSiteClient> = nil);
+constructor TTraderWorker.Create(ALog: TTraderLog; const ALiveFolder, ADatabaseName: string; const ASiteClients: TArray<TSiteClient> = nil;
+  ATriggers: TSiteTriggers = [stOldPrices]);
 begin
   FSiteRefresh := TSiteRefresh.Create(ALog, ASiteClients);
+  FSiteTriggers := ATriggers;
+  if stGameStart in ATriggers then
+    FGameWatch := TGameWatch.Create;
   FLog := ALog;
   FLiveFolder := ALiveFolder;
   FDatabaseName := ADatabaseName;
@@ -129,6 +138,7 @@ begin
   Stop;
   WaitFor;
   FSiteRefresh.Free; // closes the sites' programs that are still running
+  FGameWatch.Free;
   FItemFacts.Free;
   FFacts.Free;
   FStamps.Free;
@@ -635,8 +645,20 @@ procedure TTraderWorker.RefreshOldSites;
 begin
   if Terminated then
     Exit;
-  FSiteRefresh.StartIfOld(SITE_ESO_HUB, FEsoHubUpdated);
-  FSiteRefresh.StartIfOld(SITE_TTC, FTtcUpdated);
+  if stOldPrices in FSiteTriggers then
+  begin
+    FSiteRefresh.StartIfOld(SITE_ESO_HUB, FEsoHubUpdated);
+    FSiteRefresh.StartIfOld(SITE_TTC, FTtcUpdated);
+  end; // if stOldPrices in FSiteTriggers then
+  if FSiteRefresh.Active then
+    PublishStatus(True, 'Updating the prices of ' + FSiteRefresh.ActiveSites);
+end;
+
+procedure TTraderWorker.CheckGameStart;
+begin
+  if (not Assigned(FGameWatch)) or (not FGameWatch.HasStarted) then
+    Exit;
+  FSiteRefresh.StartForGame;
   if FSiteRefresh.Active then
     PublishStatus(True, 'Updating the prices of ' + FSiteRefresh.ActiveSites);
 end;
@@ -646,7 +668,7 @@ var
   Change: THandle;
   Handles: array [0 .. 2] of THandle;
   Count, Signal, Timeout: Cardinal;
-  ReadAll, WasActive: Boolean;
+  ReadAll, SitesChanged: Boolean;
   LastProcess: UInt64;
 begin
   Change := INVALID_HANDLE_VALUE;
@@ -668,16 +690,18 @@ begin
       Count := 2;
       if Change <> INVALID_HANDLE_VALUE then
         Count := 3;
-      WasActive := FSiteRefresh.Active;
       Timeout := RECHECK_MS;
-      if WasActive then
-        Timeout := REFRESH_MS;
+      if FSiteRefresh.Active then
+        Timeout := REFRESH_MS
+      else if Assigned(FGameWatch) then
+        Timeout := GAME_CHECK_MS;
       Signal := WaitForMultipleObjects(Count, @Handles, False, Timeout);
       if Terminated or (Signal = WAIT_OBJECT_0) then
         Break;
       // While a site's program is running, only its files are looked at every second; everything else keeps its pace.
-      if WasActive and (not FSiteRefresh.Step) and FSiteRefresh.Active and (Signal = WAIT_TIMEOUT) and
-        (GetTickCount64 - LastProcess < RECHECK_MS) then
+      SitesChanged := FSiteRefresh.Active and (FSiteRefresh.Step or (not FSiteRefresh.Active));
+      CheckGameStart;
+      if (Signal = WAIT_TIMEOUT) and (Timeout < RECHECK_MS) and (not SitesChanged) and (GetTickCount64 - LastProcess < RECHECK_MS) then
         Continue;
 
       ReadAll := False;

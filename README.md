@@ -35,7 +35,8 @@ Other players' names are not stored.
 When a site's prices are more than 20 hours old, the client starts that site's own program, reads the
 new prices as soon as they are there, and closes the program again after a minute, or after five when
 there is nothing new. It only closes what it has started, and leaves a program alone that is already
-running. This can be turned off on the Options page.
+running. It also runs both programs once each time ESO is started, however old the prices are. Both can be
+turned off on the Options page.
 
 TTC's prices are sorted by item name, which only the game knows. The client lists the items it can't
 name, AdvancedTrader looks them up a few at a time while you play, and the client reads the answers
