@@ -18,6 +18,7 @@ local function OnAddOnLoaded(_, addOnName)
     AT.InitializeInventory()
     AT.InitializeHistory()
     AT.InitializeItems()
+    AT.InitializeStore()
     AT.InitializeSettings()
 end
 

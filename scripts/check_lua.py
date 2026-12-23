@@ -20,8 +20,9 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 
 # (folder, manifest, allowed globals, skipped top-level folders)
 ADDONS = [
-    (REPO, "AdvancedTrader.addon", {"AdvancedTrader"},
-     {".git", "docs", "scripts", "tests", ".claude", "LibHistoireStub"}),
+    (REPO, "AdvancedTrader.addon", {"AdvancedTrader", "AdvancedTraderSearchesVars"},
+     {".git", "docs", "scripts", "tests", ".claude", "LibHistoireStub", "AdvancedTraderSearches"}),
+    (REPO / "AdvancedTraderSearches", "AdvancedTraderSearches.addon", {"AdvancedTraderSearches"}, set()),
     (REPO / "LibHistoireStub", "LibHistoire.addon", {"LibHistoire"}, set()),
 ]
 

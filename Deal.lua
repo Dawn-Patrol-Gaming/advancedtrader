@@ -157,6 +157,12 @@ local function HookSearchResults()
     resultsHooked = true
 end
 
+-- For our own store window: the game's list never exists then, so there's nothing to wait for.
+function AT.StopLabelingResults()
+    EVENT_MANAGER:UnregisterForEvent(AT.name .. "Deals", EVENT_OPEN_TRADING_HOUSE)
+    EVENT_MANAGER:UnregisterForEvent(AT.name .. "Deals", EVENT_TRADING_HOUSE_RESPONSE_RECEIVED)
+end
+
 function AT.InitializeDeals()
     InitializeColors()
     EVENT_MANAGER:RegisterForEvent(AT.name .. "Deals", EVENT_OPEN_TRADING_HOUSE, HookSearchResults)

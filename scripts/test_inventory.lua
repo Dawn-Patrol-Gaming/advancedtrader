@@ -126,6 +126,7 @@ LibAddonMenu2 = {
 }
 SLASH_COMMANDS, AT.name, AT.defaults, AT.FormatGold = {}, "AdvancedTrader", {}, tostring
 SHARED_INVENTORY.refresh.UpdateRefreshGroups = Update
+AT.Store = {} -- its own test is test_store.lua
 assert(loadfile("Settings.lua"))()
 AT.InitializeSettings()
 local onOff, unitPrice = options["Guild trader price in the Value column"], options["Unit price for the Value column"]

@@ -133,7 +133,7 @@ function AT.InitializeTooltips()
         AddPriceLine(control, GetBuybackItemLink(entryIndex))
     end)
     ZO_PostHook(ItemTooltip, "SetLink", function(control, itemLink)
-        AddPriceLine(control, itemLink)
+        AddPriceLine(control, itemLink, AT.tooltipStackCount) -- set by our store window
     end)
     ZO_PostHook(PopupTooltip, "SetLink", function(control, itemLink)
         AddPriceLine(control, itemLink)

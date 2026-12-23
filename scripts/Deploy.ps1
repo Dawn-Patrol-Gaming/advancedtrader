@@ -8,6 +8,8 @@
     .git) and LibHistoireStub. The destination folder is AdvancedTrader's own, so files deleted from
     the repo are deleted there too.
 
+    AdvancedTraderSearches is an addon of its own inside the folder; the game finds it there.
+
     LibHistoireStub is mirrored into AddOns\LibHistoire only when that folder is missing or already
     holds the stub. If the real LibHistoire is still there it is never overwritten: move it out of
     AddOns first (somewhere outside AddOns, since the game also loads addons in nested folders).

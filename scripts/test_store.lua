@@ -1,0 +1,519 @@
+-- Offline test of the guild store window in store/, with the made-up game in fakegame.lua:
+--   luajit scripts/test_store.lua   (from the repo root)
+
+package.path = "scripts/?.lua;" .. package.path
+local Game = require("fakegame")
+
+local failures = 0
+local function Check(what, got, want)
+    if want == nil then want = true end
+    local ok = got == want
+    if not ok then failures = failures + 1 end
+    print(string.format("%s  %s%s", ok and "ok  " or "FAIL", what,
+        ok and "" or string.format(" (got %s, expected %s)", tostring(got), tostring(want))))
+end
+
+-- Things for sale -----------------------------------------------------------------------------------
+
+Game.items = {
+    [1] = { name = "Dreugh Wax", type = ITEMTYPE_STYLE_MATERIAL, quality = 5, price = 4000 },
+    [2] = { name = "Rosin", type = ITEMTYPE_STYLE_MATERIAL, quality = 5, price = 3000 },
+    [3] = { name = "Crafting Motif 12: Axes", type = ITEMTYPE_RACIAL_STYLE_MOTIF, quality = 4, price = 8000, isBook = true },
+    [4] = { name = "Crafting Motif 13: Bows", type = ITEMTYPE_RACIAL_STYLE_MOTIF, quality = 4, price = 9000, isBook = true, known = true },
+    [5] = { name = "Bow of Testing", type = ITEMTYPE_WEAPON, quality = 3, price = 500, level = 50, cp = 160, trait = 3, unresearched = true, collected = false },
+    [6] = { name = "Axe of Testing", type = ITEMTYPE_WEAPON, quality = 3, price = 500, level = 50, cp = 160, trait = 1, collected = true },
+    [7] = { name = "Sealed Woodworking Writ", type = ITEMTYPE_MASTER_WRIT, quality = 4, price = 12000 },
+    [8] = { name = "Recipe: Soup", type = ITEMTYPE_RECIPE, quality = 2, price = 100 },
+    [9] = { name = "Odd Thing", type = ITEMTYPE_TROPHY, quality = 1, vendor = 7 },
+}
+local nextId = 0
+local function Offer(guildId, itemId, count, price, time, last)
+    nextId = nextId + 1
+    local entry = { id = nextId, link = Game.Link(itemId, last), count = count, price = price, seller = "@seller" .. nextId, time = time or 500000 }
+    table.insert(Game.stores[guildId], entry)
+    return entry
+end
+local function Stock()
+    Game.stores = { [11] = {}, [22] = {} }
+    Offer(11, 1, 2, 5000, 900000)          -- 2500 each, 38% off
+    Offer(11, 1, 1, 4100, 100000)
+    Offer(11, 2, 10, 45000, 700000)        -- 4500 each, overpriced
+    Offer(11, 3, 1, 2000, 800000)          -- great
+    Offer(11, 4, 1, 9100, 600000)
+    Offer(11, 5, 1, 100, 300000)
+    Offer(11, 6, 1, 450, 200000)
+    Offer(11, 7, 1, 6000, 400000, 120000)  -- 12 vouchers: 500 each
+    Offer(11, 8, 1, 90, 100001)
+    Offer(22, 1, 1, 3500, 50000)
+end
+
+local AT, Store
+local function Names()
+    local names = {}
+    for i, item in ipairs(Store.GetResults(Store.guildId, Store.GetLastSearch()).items) do names[i] = item.name .. " " .. item.price end
+    return table.concat(names, ", ")
+end
+local function Answer(result) Game.Answer(result) end
+-- Gives the store time to be asked, and answers.
+local function Search(search)
+    Store.Browse.SetSearch(search)
+    Game.Wait(4)
+    if Game.IsWaiting() then Answer() end
+end
+local function FindResult(name)
+    for _, item in ipairs(Store.GetResults(Store.guildId, Store.GetLastSearch()).items) do
+        if item.name == name then return item end
+    end
+    return nil
+end
+local function SearchCount()
+    local count = 0
+    for _, entry in ipairs(Game.log) do if entry:find("^search") then count = count + 1 end end
+    return count
+end
+local function LastChat() return Game.chat[#Game.chat] or "" end
+local function Open(saved, options)
+    AT, Store = Game.Login(saved, options)
+    if not options or not options.ags then
+        AT.sv.storeBankerTab = "browse"
+        Game.OpenStore()
+    end
+end
+
+-- Searching ------------------------------------------------------------------------------------------
+Stock()
+Open()
+Check("search: asks the store when it opens", Game.IsWaiting())
+Check("  for the first guild", Store.guildId, 11)
+Answer()
+Check("  shows everything, cheapest each first", Names():sub(1, 46), "Recipe: Soup 90, Bow of Testing 100, Axe of Te")
+Check("  nine items", #Store.GetResults(11, Store.GetLastSearch()).items, 9)
+Check("  a search for everything isn't in the history", #Store.GetHistory(), 0)
+
+Search({ category = "AllMaterials", sort = "price" })
+Check("search: a category", Names(), "Dreugh Wax 4100, Dreugh Wax 5000, Rosin 45000")
+Check("  is in the history", Store.GetHistory()[1].name, "All Materials")
+local asked = SearchCount()
+Store.Browse.SetSearch({ category = "AllMaterials", sort = "unitPrice" })
+Game.Wait(5)
+Check("  another order of all there is needs no new search", SearchCount(), asked)
+Check("  and sorts by the price each", Names(), "Dreugh Wax 5000, Dreugh Wax 4100, Rosin 45000")
+Store.Browse.SetSearch({ category = "AllMaterials", sort = "deal" })
+Check("  best deal first", Names(), "Dreugh Wax 5000, Dreugh Wax 4100, Rosin 45000")
+Store.Browse.SetSearch({ category = "AllMaterials", sort = "time", descending = true })
+Check("  newest first", Names(), "Dreugh Wax 5000, Rosin 45000, Dreugh Wax 4100")
+Check("  the same filters are in the history once", #Store.GetHistory(), 1)
+
+Search({ category = "AllItems", qualityMin = 5, priceMax = 6000, sort = "price" })
+Check("search: quality and price", Names(), "Dreugh Wax 4100, Dreugh Wax 5000")
+Search({ category = "AllWeapons", trait = 3, sort = "price" })
+Check("search: the trait is sent to the store", Game.GetFilters()[TRADING_HOUSE_FILTER_TYPE_TRAIT][1], 3)
+Search({ category = "AllCompanionEquipment", trait = 41, sort = "price" })
+Check("search: a trait that's several numbers", #Game.GetFilters()[TRADING_HOUSE_FILTER_TYPE_TRAIT], 3)
+Search({ category = "AllWeapons", levelMin = 160, levelChampion = true, sort = "price" })
+Check("search: champion points", Game.GetFilters()[TRADING_HOUSE_FILTER_TYPE_CHAMPION_POINTS].low, 160)
+
+-- Names ----------------------------------------------------------------------------------------------
+Search({ text = "dreugh", category = "AllItems", sort = "price" })
+Check("name: found", Names(), "Dreugh Wax 4100, Dreugh Wax 5000")
+asked = SearchCount()
+Store.Browse.SetSearch({ text = "zzzz", category = "AllItems", sort = "price" })
+Game.Wait(5)
+Check("name: none like it; the store isn't asked", SearchCount(), asked)
+Check("  and nothing is left hanging", Store.CountRequests("search"), 0)
+Store.Browse.SetSearch({ text = "dr", category = "AllItems", sort = "price" })
+Game.Wait(5)
+Check("name: too short, not asked", SearchCount(), asked)
+
+-- Filters that are ours --------------------------------------------------------------------------------
+Search({ category = "AllItems", unknown = "any", sort = "price" })
+Check("unknown: motif, recipe, trait", Names(), "Recipe: Soup 90, Bow of Testing 100, Crafting Motif 12: Axes 2000")
+Store.Browse.SetSearch({ category = "AllItems", unknown = "trait", sort = "price" })
+Check("unknown: only traits", Names(), "Bow of Testing 100")
+Store.Browse.SetSearch({ category = "AllItems", unknown = "collection", sort = "price" })
+Check("unknown: only set pieces", Names(), "Bow of Testing 100")
+Store.Browse.SetSearch({ category = "AllItems", unitPriceMin = 400, unitPriceMax = 600, sort = "price" })
+Check("price each: a master writ counts per voucher", Names(), "Axe of Testing 450, Sealed Woodworking Writ 6000")
+Store.Browse.SetSearch({ category = "AllItems", dealMin = AT.DEAL_GREAT, sort = "price" })
+Check("deal: great and better", Names(), "Crafting Motif 12: Axes 2000, Dreugh Wax 5000, Sealed Woodworking Writ 6000")
+
+-- More pages -------------------------------------------------------------------------------------------
+Game.pageSize = 2
+Open()
+Answer()
+local results = Store.GetResults(11, Store.GetLastSearch())
+Check("pages: two, and there's more", #results.items == 2 and results.hasMore)
+Check("  one can ask for more", Store.Browse.CanShowMore())
+Store.Browse.ShowMore()
+Check("  but the store wants a pause first", Game.IsWaiting(), false)
+Game.Wait(4)
+Answer()
+Check("  four then", #Store.GetResults(11, Store.GetLastSearch()).items, 4)
+Store.Browse.SetSearch({ category = "AllItems", dealMin = AT.DEAL_GREAT, qualityMax = 4, sort = "unitPrice" })
+local rounds = 0
+while rounds < 20 do
+    Game.Wait(4)
+    if not Game.IsWaiting() then break end
+    Answer()
+    rounds = rounds + 1
+end
+Check("pages: few results, so the next pages come by themselves", rounds, 3)
+Check("  and the deals are found", Names(), "Sealed Woodworking Writ 6000, Crafting Motif 12: Axes 2000")
+Game.pageSize = 100
+
+-- Buying ---------------------------------------------------------------------------------------------
+Stock()
+Open()
+Answer()
+Game.Wait(4)
+local wax = FindResult("Dreugh Wax")
+Store.Browse.Buy(wax)
+Check("buy: asks first", Game.dialog.text:find("for 5,000 gold", 1, true) ~= nil)
+Game.AnswerDialog(2)
+Check("  no means no", Game.IsWaiting(), false)
+Store.Browse.Buy(wax)
+Game.AnswerDialog(1)
+Check("  yes asks the store", Game.IsWaiting())
+Check("  meanwhile it can't be bought twice", Store.CanBuy(wax), false)
+Answer()
+Check("  bought", wax.state, "bought")
+Check("  paid", Game.gold, 45000)
+Check("  said in chat", LastChat():find("Bought |H1:item:1:", 1, true) ~= nil and LastChat():find("Dawn Patrol", 1, true) ~= nil)
+local axe, bow = FindResult("Axe of Testing"), FindResult("Bow of Testing")
+AT.sv.storeConfirmBuy = false
+for i, entry in ipairs(Game.stores[11]) do if entry.id == axe.uniqueId then table.remove(Game.stores[11], i) break end end
+Store.Browse.Buy(axe)
+Store.Browse.Buy(bow)
+Check("buy: without asking, two in a row", Game.IsWaiting() and Store.CountRequests("buy"), 2)
+Answer()
+Check("  the first was gone", axe.state, "gone")
+Check("  said in chat", LastChat():find("Couldn't buy", 1, true) ~= nil)
+Answer()
+Check("  the second was bought", bow.state, "bought")
+Game.gold = 10
+Check("buy: not without the gold", Store.CanBuy(FindResult("Rosin")), false)
+Game.gold = 50000
+
+-- Another guild ----------------------------------------------------------------------------------------
+Check("guild: T goes to the next one", Game.Press("UI_SHORTCUT_QUATERNARY"))
+Check("  chosen", Store.guildId, 22)
+Game.Wait(4)
+Answer()
+Check("  its items", Names(), "Dreugh Wax 3500")
+asked = SearchCount()
+Store.StepGuild(1)
+Game.Wait(4)
+Check("  and back, still known", Store.guildId == 11 and SearchCount() == asked and #Store.GetResults(11, Store.GetLastSearch()).items > 5)
+Store.StepGuild(1)
+local other = FindResult("Dreugh Wax")
+Store.StepGuild(-1)
+Store.BuyItem(other, function(success) Check("guild: buying goes to the item's own guild", success and Game.selected, 22) end)
+Game.Wait(4)
+Answer()
+
+-- Closing ----------------------------------------------------------------------------------------------
+Store.Browse.SearchAgain()
+Game.Wait(4)
+Check("close: during a search", Game.IsWaiting())
+Game.CloseStore()
+Check("  nothing is left", Store.CountRequests("search"), 0)
+Game.Wait(30)
+Game.OpenStore()
+Check("  opens again and searches", Game.IsWaiting())
+Answer()
+Check("  with results", #Store.GetResults(Store.guildId, Store.GetLastSearch()).items > 0)
+Game.CloseStore()
+local saved = Game.Logout()
+Check("close: the guild is remembered", saved.sv.storeLastGuild, 11)
+
+-- Saved searches ---------------------------------------------------------------------------------------
+Open()
+Answer()
+Search({ category = "Consumable" .. ITEMTYPE_RACIAL_STYLE_MOTIF, subcategory = "SpecializedItemType60", qualityMin = 4, priceMax = 5000 })
+Store.Browse.SaveCurrent()
+Check("save: suggests a name", Game.dialog.edit, "Motif, Chapter")
+Game.AnswerDialog(1, "Cheap epic motifs; 50%=good")
+Search({ text = "wax", category = "AllItems", sort = "price", descending = true })
+Store.Browse.SaveCurrent()
+Game.AnswerDialog(1)
+local list = Store.GetSavedSearches()
+Check("save: two", list[1].name .. "|" .. list[2].name, "Cheap epic motifs; 50%=good|wax")
+Search(list[1])
+Check("save: brings the filters back", Store.GetLastSearch().subcategory .. Store.GetLastSearch().priceMax, "SpecializedItemType605000")
+Check("  and shows them as text", select(2, Store.DescribeSearch(list[1]))[3], "Price: up to 5,000")
+Store.MoveSavedSearch(list[2], -1)
+Check("save: moved up", list[1].name, "wax")
+Store.MoveSavedSearch(list[1], -1)
+Check("  not further than the top", list[1].name, "wax")
+Store.MoveSavedSearch(list[1], 1)
+Store.RenameSavedSearch(list[2], "Wax")
+Search({ text = "rosin", category = "AllItems" })
+Check("save: other filters don't change a saved search", list[2].text, "wax")
+Store.ReplaceSavedSearch(list[2], Store.GetLastSearch())
+Check("  only replacing does, and keeps the name", list[2].name .. list[2].text, "Waxrosin")
+
+local text = Store.ExportSearches()
+Check("text: one line each", select(2, text:gsub("\n", "")), 1)
+Check("  readable", text:match("\n(.*)"), "Wax; text=rosin; category=AllItems; sort=unitPrice")
+Check("text: they're all there already", select(2, Store.ImportSearches(text)), 2)
+Store.DeleteSavedSearch(list[1])
+Store.DeleteSavedSearch(list[1])
+Check("  deleted", #list, 0)
+local added, _, unreadable = Store.ImportSearches(text .. "\r\nBroken line without anything\n\nHalf; category=AllItems; colour=blue")
+Check("text: brought back", added, 2)
+Check("  the same as before", Store.ExportSearches(), text)
+Check("  two lines couldn't be read", #unreadable, 2)
+
+-- Between sessions ---------------------------------------------------------------------------------------
+Game.CloseStore()
+saved = Game.Logout()
+Open(saved)
+Check("next login: still there", Store.ExportSearches(), text)
+Check("  history too", Store.GetHistory()[1].text, "rosin")
+Check("  and the search left open", Store.GetLastSearch().text, "rosin")
+Check("  without a word", #Game.chat, 0)
+
+saved = Game.Logout()
+saved.searches = nil
+Open(saved)
+Check("file lost: restored from the backup", Store.ExportSearches(), text)
+Check("  said in chat", LastChat():find("2 searches restored", 1, true) ~= nil)
+
+saved = Game.Logout()
+saved.searches = { format = 1, searches = "garbage" }
+Open(saved)
+Check("file damaged: restored from the backup", Store.ExportSearches(), text)
+
+saved = Game.Logout()
+saved.searches.searches[2] = 42
+saved.searches.searches[3] = { name = "From the future", category = "Consumable99999", trait = 7, format = 1 }
+Open(saved)
+Check("one damaged entry: the others stay", #Store.GetSavedSearches(), 2)
+Check("  and it isn't thrown away", AdvancedTraderSearchesVars.unreadable[1], 42)
+Check("  an unknown category is marked", Store.GetSavedSearchProblems(Store.GetSavedSearches()[2])[1], "the game has no category Consumable99999")
+Search(Store.GetSavedSearches()[2])
+Check("  and still opens, as far as it can", Store.GetLastSearch().category, "AllItems")
+Check("  without being changed", Store.GetSavedSearches()[2].category, "Consumable99999")
+
+for _ = 1, 2 do Store.DeleteSavedSearch(Store.GetSavedSearches()[1]) end
+saved = Game.Logout()
+Open(saved)
+Check("all deleted by hand: stays that way", #Store.GetSavedSearches(), 0)
+Check("  nothing restored", #Game.chat, 0)
+
+saved = Game.Logout()
+saved.searches = { format = 1, changedAt = 5, searches = { { name = "Old", category = "AllItems", text = "old" } } }
+saved.sv.searchesBackup = { format = 1, changedAt = 9, searches = { { name = "New", category = "AllItems", text = "new" } } }
+Open(saved)
+Check("an older file: the newer backup is used", Store.GetSavedSearches()[1].name, "New")
+Store.DeleteSavedSearch(Store.GetSavedSearches()[1])
+Check("undo: brings back what was there at login", Store.RestorePreviousSearches() and Store.GetSavedSearches()[1].name, "New")
+
+Open(Game.Logout(), { withoutSearchesAddon = true })
+Check("without the small addon: the backup is used", Store.GetSavedSearches()[1].name, "New")
+Check("  and it's said", LastChat():find("AdvancedTrader Searches", 1, true) ~= nil)
+Store.SaveSearch({ category = "AllItems", text = "second" }, "Second")
+saved = Game.Logout()
+saved.searches = { format = 1, changedAt = 1, searches = {} }
+Open(saved)
+Check("  what was saved then isn't lost", #Store.GetSavedSearches(), 2)
+
+-- From AwesomeGuildStore ---------------------------------------------------------------------------------
+local theirs = { ["NA Megaserver@me"] = {
+    skipGuildKioskDialog = false, preferredBankerStoreTab = 3, listedNotification = true,
+    lastSoldPricePerUnit = { ["1"] = 3999.999996, ["5,305,3,50,160"] = 499.9999995 }, lastSoldStackCount = { ["1"] = 20 },
+    searchManager = { searches = {
+        { state = "4;0:4,0;1:1;56:2", enabled = true, history = {} },
+        { state = { "4;0:3,1;1:o;2:", "1,1iE;4:4,5;5:QXhlcw==;39:" }, label = "Epic motifs",
+            history = { { state = "4;1:s;5:d2F4" }, { state = "4;1:1" } } },
+        { state = "4;1:2;20:3;6:0,1Cy;3:3o,3u", label = "Precise" },
+        { state = "4;1:2;20:1,3;101:5,6;40:1", label = "Two traits" },
+        { state = "9;whatever", label = "Newer version" },
+    } },
+} }
+AT, Store = Game.Login(nil, { ags = theirs })
+list = Store.GetSavedSearches()
+Check("import: five searches", #list, 5)
+Check("  said in chat", LastChat():find("5 saved searches and 2 prices", 1, true) ~= nil)
+Check("  its own window stays", ESO_STORE_SYSTEM.keyboardObject == nil)
+Check("import: a filter there's nothing like here is noted", Store.GetSavedSearchProblems(list[1])[1], "not carried over: writ type (56:2)")
+local motifs = list[2]
+Check("import: name, category, unknown", motifs.name .. motifs.category .. motifs.unknown, "Epic motifsConsumable" .. ITEMTYPE_RACIAL_STYLE_MOTIF .. "any")
+Check("  text, quality, price", string.format("%s %s %s %s %s", motifs.text, motifs.qualityMin, tostring(motifs.qualityMax), tostring(motifs.priceMin), motifs.priceMax), "Axes 4 nil nil 5000")
+Check("  order", motifs.sort .. tostring(motifs.descending), "pricenil")
+Check("  nothing missing", #Store.GetSavedSearchProblems(motifs), 0)
+local precise = list[3]
+Check("import: trait", precise.trait, 3)
+Check("  price each", precise.unitPriceMax, 62.34)
+Check("  champion points", string.format("%s %s %s", precise.levelMin, tostring(precise.levelMax), tostring(precise.levelChampion)), "160 nil true")
+Check("import: two traits can't be, and that's noted", list[4].trait == nil and #list[4].unsupported, 1)
+Check("  deal range and untrained traits are there", list[4].dealMin .. tostring(list[4].dealMax) .. list[4].unknown, "4niltrait")
+Check("import: a format that isn't known is kept as text", list[5].unsupported[1]:find("9;whatever", 1, true) ~= nil)
+Check("import: history", #Store.GetHistory() == 1 and Store.GetHistory()[1].text, "wax")
+Check("import: prices", AT.sv.lastPrices["NA Megaserver"]["1"], 4000)
+Check("  quantities", AT.sv.lastQuantities["NA Megaserver"]["1"], 20)
+Check("import: settings", tostring(AT.sv.storeSkipTraderDialog) .. AT.sv.storeBankerTab .. tostring(AT.sv.storeNotifyList), "falselistingstrue")
+Store.DeleteSavedSearch(list[1])
+AT, Store = Game.Login(Game.Logout(), { ags = theirs })
+Check("import: not again at the next login", #Store.GetSavedSearches(), 4)
+Check("  and nothing said", #Game.chat, 0)
+saved = Game.Logout()
+
+-- Selling ----------------------------------------------------------------------------------------------
+Stock()
+Game.bags = {
+    [BAG_BACKPACK] = {
+        [0] = { link = Game.Link(1), count = 50 }, [1] = { link = Game.Link(5), count = 1 },
+        [2] = { link = Game.Link(9), count = 3 }, [3] = { link = Game.Link(2), count = 5, locked = true },
+        [4] = { link = Game.Link(4), count = 1, bound = true }, [5] = { link = Game.Link(7, 120000), count = 1 },
+    },
+    [BAG_VIRTUAL] = { [2] = { link = Game.Link(2), count = 900 } },
+}
+AT, Store = Game.Login(saved)
+AT.sv.storeNotifyList = true
+AT.sv.storeBankerTab = "sell"
+Game.OpenStore()
+Check("sell: opens at that page at a banker", Store.IsPageShown("sell"))
+Check("  asks for your listings", Game.IsWaiting())
+Answer()
+local bag = Store.GetSellItems(BAG_BACKPACK)
+Check("sell: not what's locked or bound", #bag, 4)
+Check("  part of a name", #Store.GetSellItems(BAG_BACKPACK, "bow"), 1)
+local function Offered(i) return string.format("%s %s %s", Store.GetStartingOffer(bag[i])) end
+Check("sell: last quantity and price", Offered(1), "20 4000 last")
+Check("  AdvancedTrader's price", (Offered(2):gsub("last", "ours")), "1 500 ours")
+Check("  vendor price", Offered(3), "3 21 vendor")
+Check("  a writ per voucher", Offered(4), "1 1000 ours")
+Check("  and its total", Store.GetTotal(bag[4].link, 1, 1000), 12000)
+
+local page = AdvancedTraderStorePageSell
+local function PickRow(name)
+    for _, row in ipairs(page.items.rows) do
+        if not row.hidden and row.item.name == name then Game.Click(row) return true end
+    end
+    return false
+end
+Check("sell: one click picks an item", PickRow("Dreugh Wax") and page.quantity.edit:GetText() .. " " .. page.total.edit:GetText(), "20 80000")
+Game.Type(page.quantity, "10")
+Check("  other quantity, other total", page.total.edit:GetText(), "40000")
+Game.Type(page.unitPrice, "4.5k")
+Check("  price each typed as 4.5k", page.total.edit:GetText(), "45000")
+Game.Type(page.total, "33333")
+Check("  total typed: the price each follows", page.unitPrice.edit:GetText(), "3333.3")
+Check("  and the total stays exact", page.total.edit:GetText(), "33333")
+Game.Type(page.quantity, "500")
+Check("  not more than there is", page.quantity.edit:GetText(), "50")
+page.quantitySlider:SetValue(12)
+page.priceSlider:SetValue(1234.4)
+Check("  sliders", page.quantity.edit:GetText() .. " " .. page.unitPrice.edit:GetText() .. " " .. page.total.edit:GetText(), "12 1234 14808")
+Check("  what you get", page.profit:GetText(), "You get 13,623")
+Game.Click(page.ourPrice)
+Check("  AdvancedTrader's price", page.unitPrice.edit:GetText(), "4000")
+Game.Type(page.quantity, "12")
+Check("sell: E lists it", Game.Press("UI_SHORTCUT_PRIMARY"))
+Check("  a part is split off first", Game.bags[BAG_BACKPACK][0].count, 38)
+Check("  the next item is picked", page.picked.name:GetText(), "Sealed Woodworking Writ")
+Check("sell: and listed right after", Game.Press("UI_SHORTCUT_PRIMARY") and Store.CountRequests("post"), 2)
+Answer()
+Answer()
+Check("  both are up", #Game.listings[11], 2)
+Check("  for the whole price", Game.listings[11][1].price .. " " .. Game.listings[11][2].price, "48000 12000")
+Check("  said in chat", LastChat():find("Listed", 1, true) ~= nil)
+Check("  price and quantity are remembered", AT.sv.lastPrices["NA Megaserver"]["1"] .. " " .. AT.sv.lastQuantities["NA Megaserver"]["1"], "4000 12")
+Game.Wait(1)
+Check("  and counted", page.counts:GetText(), "2 of 30 listings used")
+
+Game.Click(page.craftBag)
+Check("craft bag: shown", PickRow("Rosin") and page.quantity.edit:GetText(), "200")
+Game.Type(page.quantity, "30")
+Game.Click(page.list)
+Answer()
+Check("  goes through the backpack to the store", Game.bags[BAG_VIRTUAL][2].count .. " " .. Game.listings[11][3].count, "870 30")
+Game.bagSize = 0
+Check("craft bag: with a full backpack", PickRow("Rosin"))
+Game.Click(page.list)
+Check("  it says so", LastChat():find("your backpack is full", 1, true) ~= nil)
+Check("  and nothing is left hanging", Store.CountRequests("post"), 0)
+Game.bagSize = nil
+
+Game.Click(page.backpack)
+PickRow("Dreugh Wax")
+Game.bags[BAG_BACKPACK][0] = { link = Game.Link(3), count = 1 }
+Game.Click(page.list)
+Check("sell: another item in the slot by now isn't listed", LastChat():find("isn't there anymore", 1, true) ~= nil and #Game.listings[11], 3)
+Game.Wait(1)
+PickRow("Odd Thing")
+Game.Click(page.list)
+Answer(TRADING_HOUSE_RESULT_LISTING_LIMIT)
+Check("sell: refused by the store", LastChat():find("Couldn't list", 1, true) ~= nil)
+
+-- Your listings ------------------------------------------------------------------------------------------
+Store.ShowPage("listings")
+page = AdvancedTraderStorePageListings
+Check("listings: three", #Store.GetListings(11).items, 3)
+Check("  together", page.status:GetText(), "3 of 30 listings used, asking 1" .. "50,000 gold together")
+Store.Listings.Cancel(Store.GetListings(11).items[1])
+Check("listings: asks before taking one down", Game.dialog.text:find("48,000", 1, true) ~= nil)
+Game.AnswerDialog(1)
+Answer()
+Check("  gone", #Store.GetListings(11).items, 2)
+Check("  said in chat", LastChat():find("Took down", 1, true) ~= nil)
+Store.StepGuild(1)
+Game.Wait(4)
+Answer()
+Check("listings: another guild has its own", #Store.GetListings(22).items, 0)
+Check("  and says there are none", page.empty.hidden, false)
+Game.cannotSell = true
+Store.StepGuild(1)
+Check("listings: a store you can't sell in", page.status:GetText(), "You can't sell in this store")
+Game.cannotSell = nil
+Game.Click(page.items.rows[1], MOUSE_BUTTON_INDEX_RIGHT)
+Game.Choose("See what others ask for it")
+Game.Wait(4)
+Check("listings: what others ask", Store.IsPageShown("browse") and Store.GetLastSearch().text:sub(1, 1), '"')
+if Game.IsWaiting() then Answer() end
+Game.CloseStore()
+
+-- At a trader --------------------------------------------------------------------------------------------
+Game.isKiosk, Game.chatter = true, CHATTER_START_TRADINGHOUSE
+AT.sv.storeSkipTraderDialog = true
+Game.OnTalk()
+Check("trader: straight to the store", Game.log[#Game.log], "chose line 1")
+Game.chatter = CHATTER_START_BANK
+local before = #Game.log
+Game.OnTalk()
+Check("  not at a banker", #Game.log, before)
+Game.OpenStore()
+Check("trader: opens at the page for buying", Store.IsPageShown("browse"))
+Game.CloseStore()
+Game.isKiosk = nil
+
+-- Every page fits in the window ---------------------------------------------------------------------------
+local function Outside()
+    local bad = {}
+    local left, top, right, bottom = Store.window:GetRect()
+    for _, control in ipairs(Game.controls) do
+        if control ~= Store.window and #control.anchors > 0 and control.controlType ~= CT_TEXTURE then
+            local l, t, r, b = control:GetRect()
+            if l < left - 1 or t < top - 1 or r > right + 1 or b > bottom + 1 or r < l or b < t then
+                bad[#bad + 1] = string.format("%s (%d %d %d %d)", control.defaultText or control.text or control.name, l, t, r, b)
+            end
+        end
+    end
+    return table.concat(bad, ", ")
+end
+for _, size in ipairs({ { 1920, 1080 }, { 1280, 800 }, { 2560, 1440 } }) do
+    GuiRoot.rect = { 0, 0, size[1], size[2] }
+    Open()
+    Answer()
+    for _, name in ipairs({ "sell", "listings", "browse" }) do
+        Store.ShowPage(name)
+        Game.Wait(4)
+        if Game.IsWaiting() then Answer() end
+    end
+    Search({ category = "AllWeapons", sort = "price" })
+    Check(string.format("size %dx%d: everything is inside the window", size[1], size[2]), Outside(), "")
+end
+
+print(failures == 0 and "All passed" or failures .. " FAILED")
+os.exit(failures == 0 and 0 or 1)

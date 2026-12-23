@@ -1,8 +1,11 @@
 # AdvancedTrader
 
-An Elder Scrolls Online addon that replaces Master Merchant's trading features with prices from
-**Tamriel Trade Centre** and **ESO-Hub**, so no guild history has to be downloaded:
+An Elder Scrolls Online addon that replaces Master Merchant's trading features and AwesomeGuildStore's
+window, with prices from **Tamriel Trade Centre** and **ESO-Hub**:
 
+- **Guild store window** (`store/`) with pages for buying, selling and your listings: filters for price,
+  price each, level, quality, category, deal and what you don't know yet; saved and recent searches;
+  your last price and quantity for every item. It is used while AwesomeGuildStore is off.
 - **Deal rating** on guild trader search results: margin (or profit) against AdvancedTrader's price,
   coloured from red (overpriced) to gold (buy it!).
 - **AwesomeGuildStore** deal range filter and "Deal Percent" sort order.
@@ -16,6 +19,11 @@ An Elder Scrolls Online addon that replaces Master Merchant's trading features w
 - **Missed guild sales** are requested in the background, from now back to the last time the history
   was complete. The addon only asks; it never reads the sales. `/athistory` shows the progress,
   `/athistory full` goes back over the whole 30 days the server keeps.
+
+Saved searches are kept in a file of their own by the small nested addon `AdvancedTraderSearches`, with
+a second copy in AdvancedTrader's file; the newer one that can be read is used. They can be written out
+and read in as text in the settings. AwesomeGuildStore's saved searches, last prices and settings are
+taken over at the first login with both addons on.
 
 The price is the middle of the suggested price range, averaged over TTC and ESO-Hub when both have
 one. Without a suggested price it is the sale average, then what your own guilds sold it for, and as
@@ -63,6 +71,8 @@ AwesomeGuildStore (which requires LibHistoire) keep loading. See the comment at 
 - `luajit scripts/test_history.lua` runs the history requester against a simulated server, and
   `luajit scripts/test_price.lua` checks the price order and the sell tab.
 - `luajit scripts/test_inventory.lua` checks the Value column and turning off other tooltips.
+- `luajit scripts/test_store.lua` runs the store window in a made-up game (`scripts/fakegame.lua`), and
+  `luajit scripts/draw_store.lua <folder>` draws its pages as HTML to look at the layout.
 - `luajit scripts/test_items.lua` checks how the client's questions about items are answered.
 - `luajit scripts/test_market.lua` compares the client's price file with the sites' real files; see the
   top of the file.

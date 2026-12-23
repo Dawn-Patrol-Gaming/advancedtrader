@@ -1,8 +1,8 @@
--- Offline checks for the addon and the LibHistoire stub, run with LuaJIT (Lua 5.1 syntax, like the
+-- Offline checks for the addons, run with LuaJIT (Lua 5.1 syntax, like the
 -- game's own Lua):
 --   luajit scripts/check.lua        (from the repo root)
 --
--- For each of AdvancedTrader (repo root) and LibHistoireStub/:
+-- For each of AdvancedTrader (repo root), AdvancedTraderSearches/ and LibHistoireStub/:
 -- 1. Every file in the manifest exists, and every .lua file is in the manifest.
 -- 2. Every .lua file compiles (the same syntax errors the game would stop at).
 -- 3. No accidental globals: only the addon's own global may be assigned (a missing `local`
@@ -12,8 +12,11 @@
 -- Adapted from WritCrafter's scripts/check.lua.
 
 local ADDONS = {
-    { dir = ".", manifest = "AdvancedTrader.addon", globals = { AdvancedTrader = true },
-      skip = { [".git"] = true, docs = true, scripts = true, tests = true, [".claude"] = true, client = true, LibHistoireStub = true } },
+    { dir = ".", manifest = "AdvancedTrader.addon", globals = { AdvancedTrader = true, AdvancedTraderSearchesVars = true },
+      skip = { [".git"] = true, docs = true, scripts = true, tests = true, [".claude"] = true, client = true, LibHistoireStub = true,
+               AdvancedTraderSearches = true } },
+    { dir = "AdvancedTraderSearches", manifest = "AdvancedTraderSearches.addon",
+      globals = { AdvancedTraderSearches = true }, skip = {} },
     { dir = "LibHistoireStub", manifest = "LibHistoire.addon", globals = { LibHistoire = true }, skip = {} },
 }
 
