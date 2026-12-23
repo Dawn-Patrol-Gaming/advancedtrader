@@ -128,6 +128,8 @@
         <DCCReference Include="..\Trader.ItemFacts.pas"/>
         <DCCReference Include="..\Trader.Sites.pas"/>
         <DCCReference Include="..\Trader.Market.pas"/>
+        <DCCReference Include="..\Trader.OwnSales.pas"/>
+        <DCCReference Include="..\Trader.SiteClients.pas"/>
         <DCCReference Include="..\Trader.Log.pas"/>
         <DCCReference Include="..\Trader.Worker.pas"/>
         <DCCReference Include="..\dmmain.pas">

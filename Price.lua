@@ -1,15 +1,13 @@
--- The price AdvancedTrader uses for an item, from Tamriel Trade Centre, ESO-Hub and the sales in your
--- own guilds. Any one of them is enough. The AdvancedTrader client reads all three outside the game and
--- writes the AdvancedTraderData addon; TTC's and ESO-Hub's own addons are only asked for what's missing
--- there, and don't have to be turned on.
+-- The prices of an item: average, lowest and highest. The AdvancedTrader client works them out outside the
+-- game, from Tamriel Trade Centre, ESO-Hub and the sales in your own guilds, and writes them to the
+-- AdvancedTraderData addon; here they are only looked up. TTC's and ESO-Hub's own addons are asked, and
+-- their numbers put together, only for an item that isn't in there. They don't have to be turned on.
 --
--- In this order, and always the plain middle when both sites have the number:
---   1. suggested: the middle of the suggested price range
---   2. average:   the average of actual sales
---   3. guild:     what your guilds sold it for
---   4. asking:    the average asking price; last, because it's usually far above real sales
--- Not weighted by number of sales: ESO-Hub's counts would drown out TTC. Against real guild sales
--- (2026-12-23) the middle of the ranges was typically 5% off, the weighted sale average 11%.
+-- The order, in the client (EncodeResult) as well as here:
+--   1. suggested: the suggested price ranges
+--   2. average:   the averages of actual sales
+--   3. guild:     what your guilds sold it for (client only)
+--   4. asking:    the average asking prices; last, because they're usually far above real sales
 
 local AT = AdvancedTrader
 
@@ -67,7 +65,7 @@ end
 -- each source has. nil when there's no such file, or one for the other megaserver.
 function AT.GetClientData()
     local data = AdvancedTraderData
-    if not data or data.format ~= 2 or GetWorldName():sub(1, 2) ~= data.region then return nil end
+    if not data or data.format ~= 3 or GetWorldName():sub(1, 2) ~= data.region then return nil end
     return data
 end
 
@@ -109,17 +107,51 @@ local function FindCraftBagItem(data, itemId)
     return found
 end
 
+-- The client's text for an item, or nil.
+local function FindClientText(itemLink)
+    local data = AT.GetClientData()
+    if not data or not itemLink:find("item:%d") then return nil end
+    local key, writKey = GetKeys(itemLink)
+    local text = data.items[key] or writKey and data.writs[writKey]
+    if text then return text end
+    local itemId = key:match("^(%d+):0:0$")
+    return itemId and FindCraftBagItem(data, itemId)
+end
+
+local BASIS = { r = "suggested", a = "average", g = "guild", l = "asking" }
+
+-- "Pr722.5-640-800s1603Tr640-800s1483...": the finished prices come first, with what they're based on,
+-- average, lowest, highest and the number of sales (s) or listings (l). One number stands for all three
+-- when they're the same. The rest is for GetSources.
+local function ReadFinishedPrice(text)
+    local basis, price, lowest, highest, countKind, count, rest =
+        text:match("^P(%l)([%d.]+)%-?([%d.]*)%-?([%d.]*)(%l)(%d+)(.*)$")
+    if not basis then return nil end
+    price = tonumber(price)
+    return {
+        price = price, lowest = tonumber(lowest) or price, highest = tonumber(highest) or price,
+        basis = BASIS[basis],
+        -- How much data is behind it; the deal rating is stricter when there's little.
+        count = tonumber(count), countIsSales = countKind == "s",
+        sourceText = rest,
+    }
+end
+
 local SOURCE_NAMES = { T = "TTC", H = "ESO-Hub" }
 
--- "Tr640-800s1483Ha700s57Ga690s43": source, kind (r suggested range, a sales average, l asking price),
--- price, and the number of sales (s) or listings (l). Returns the sources by letter.
-local function ParseSources(text, sources)
-    for letter, kind, low, high, countKind, count in text:gmatch("(%u)(%l)([%d.]+)%-?([%d.]*)(%l)(%d+)") do
+-- What each source says, needed for tooltips and /atprice only and therefore read when asked for:
+-- "Tr640-800s1483Ha700s57Ga690s43" is source, kind (r suggested range, a sales average, l asking price),
+-- price and count. Returns the list of sites and the guild price.
+local function GetSources(entry)
+    if entry.sources then return entry.sources, entry.guild end
+    entry.sources = {}
+    for letter, kind, low, high, countKind, count in
+        entry.sourceText:gmatch("(%u)(%l)([%d.]+)%-?([%d.]*)(%l)(%d+)") do
         low, count = tonumber(low), tonumber(count)
         if letter == "G" then
-            sources.G = { price = low, count = count }
+            entry.guild = { price = low, count = count }
         else
-            sources[letter] = {
+            entry.sources[#entry.sources + 1] = {
                 name = SOURCE_NAMES[letter],
                 low = kind == "r" and low or nil, high = kind == "r" and (tonumber(high) or low) or nil,
                 sale = kind == "a" and low or nil, saleCount = countKind == "s" and count or 0,
@@ -127,89 +159,59 @@ local function ParseSources(text, sources)
             }
         end
     end
+    return entry.sources, entry.guild
 end
 
-local function GetClientSources(itemLink)
-    local sources = {}
-    local data = AT.GetClientData()
-    if not data or not itemLink:find("item:%d") then return sources end
-    local key, writKey = GetKeys(itemLink)
-    local text = data.items[key]
-    if not text then
-        local itemId = key:match("^(%d+):0:0$")
-        text = itemId and FindCraftBagItem(data, itemId)
-    end
-    if text then ParseSources(text, sources) end
-    text = writKey and data.writs[writKey]
-    if text then ParseSources(text, sources) end
-    return sources
-end
+-- For items the client has no price for ----------------------------------------------------------
 
-local function GetSuggested(source) return source.low and (source.low + source.high) / 2 end
-local function GetSale(source) return source.sale end
-local function GetAsking(source) return source.asking end
-
+-- The numbers of a source that count for the low and the high end.
 local STEPS = {
-    { basis = "suggested", getter = GetSuggested },
-    { basis = "average", getter = GetSale },
-    { basis = "guild" },
-    { basis = "asking", getter = GetAsking },
+    { basis = "suggested", low = "low", high = "high" },
+    { basis = "average", low = "sale", high = "sale" },
+    { basis = "asking", low = "asking", high = "asking" },
 }
 
--- The middle of what the sources say, or nil when none of them has this number.
-local function Middle(sources, getter)
-    local sum, count = 0, 0
-    for i = 1, #sources do
-        local value = getter(sources[i])
-        if value then
-            sum = sum + value
-            count = count + 1
-        end
-    end
-    if count == 0 then return nil end
-    return sum / count
-end
-
 local function Compute(itemLink)
-    local known = GetClientSources(itemLink)
-    local sources, guild = {}, known.G
-    sources[#sources + 1] = known.T or GetTTCData(itemLink)
-    sources[#sources + 1] = known.H or GetEsoHubData(itemLink)
+    local sources = {}
+    sources[#sources + 1] = GetTTCData(itemLink)
+    sources[#sources + 1] = GetEsoHubData(itemLink)
 
     local sales, listings = 0, 0
     for i = 1, #sources do
         sales = sales + sources[i].saleCount
         listings = listings + sources[i].askingCount
     end
-    for i = 1, #STEPS do
-        local basis = STEPS[i].basis
-        local price
-        if basis == "guild" then
-            price = guild and guild.price
-            sales = guild and guild.count or sales
-        else
-            price = Middle(sources, STEPS[i].getter)
+    for _, step in ipairs(STEPS) do
+        local sum, count, lowest, highest = 0, 0, nil, nil
+        for i = 1, #sources do
+            local low, high = sources[i][step.low], sources[i][step.high]
+            if low then
+                sum, count = sum + (low + high) / 2, count + 1
+                lowest, highest = math.min(lowest or low, low), math.max(highest or high, high)
+            end
         end
-        if price then
+        if count > 0 then
             return {
-                price = price,
-                basis = basis,
-                -- How much data is behind it; the deal rating is stricter when there's little.
-                count = sales > 0 and sales or listings,
-                countIsSales = sales > 0,
+                price = sum / count, lowest = lowest, highest = highest,
+                basis = step.basis,
+                count = sales > 0 and sales or listings, countIsSales = sales > 0,
                 sources = sources,
-                guild = guild,
             }
         end
     end
     return nil
 end
 
+local function FindPrice(itemLink)
+    local text = FindClientText(itemLink)
+    return text and ReadFinishedPrice(text) or Compute(itemLink)
+end
+
 local function GetEntry(itemLink)
     if not itemLink or itemLink == "" then return nil end
     local entry = cache[itemLink]
     if entry == nil then
-        entry = Compute(itemLink) or false
+        entry = FindPrice(itemLink) or false
         if cacheSize >= MAX_CACHE_ENTRIES then
             cache = {}
             cacheSize = 0
@@ -228,9 +230,21 @@ function AT.GetReferencePrice(itemLink)
     return entry.price, entry.count, entry.basis
 end
 
+-- The price at one end of what it is based on, for example the low end of the suggested ranges or the
+-- lower of two sale averages. priceType: "lowest", "highest", or "average" for the reference price.
+function AT.GetPriceOfType(itemLink, priceType)
+    local entry = GetEntry(itemLink)
+    if not entry then return nil end
+    if priceType == "lowest" then return entry.lowest end
+    if priceType == "highest" then return entry.highest end
+    return entry.price
+end
+
 -- Full breakdown, for /atprice.
 function AT.GetPriceDetails(itemLink)
-    return GetEntry(itemLink)
+    local entry = GetEntry(itemLink)
+    if entry then GetSources(entry) end
+    return entry
 end
 
 local BASIS_TEXT = {
@@ -248,28 +262,29 @@ function AT.DescribePrice(itemLink)
         entry.countIsSales and "sales" or "listings")
 end
 
--- What each source says, in one short line, e.g. "TTC 640 to 800, ESO-Hub 700 to 750, your guilds 690
--- (43 sold)". A source without a suggested range shows its sales average, or else its asking price.
-function AT.DescribeSources(itemLink)
+-- What each source says, best number only, as a list of { name, text }: "TTC", "640 to 800".
+function AT.GetSourceTexts(itemLink)
     local entry = GetEntry(itemLink)
-    if not entry then return nil end
-    local parts = {}
-    for _, source in ipairs(entry.sources) do
+    local texts = {}
+    if not entry then return texts end
+    local sources, guild = GetSources(entry)
+    for _, source in ipairs(sources) do
         local text
         if source.low then
             local low, high = AT.FormatGold(source.low), AT.FormatGold(source.high)
             text = low == high and low or low .. " to " .. high
         elseif source.sale then
-            text = "average " .. AT.FormatGold(source.sale)
+            text = AT.FormatGold(source.sale) .. " (sales average)"
         elseif source.asking then
-            text = "asking " .. AT.FormatGold(source.asking)
+            text = AT.FormatGold(source.asking) .. " (asking price)"
         end
-        if text then parts[#parts + 1] = source.name .. " " .. text end
+        if text then texts[#texts + 1] = { name = source.name, text = text } end
     end
-    if entry.guild then
-        parts[#parts + 1] = string.format("your guilds %s (%d sold)", AT.FormatGold(entry.guild.price), entry.guild.count)
+    if guild then
+        texts[#texts + 1] = { name = "Your guilds",
+            text = string.format("%s (%d sold)", AT.FormatGold(guild.price), guild.count) }
     end
-    return table.concat(parts, ", ")
+    return texts
 end
 
 -- Two decimals, like AwesomeGuildStore's unit price slider.

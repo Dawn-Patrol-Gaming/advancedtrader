@@ -18,6 +18,7 @@ Deal.lua
 Suggest.lua
 AGS.lua
 Tooltip.lua
+Inventory.lua
 History.lua
 Items.lua
 Settings.lua

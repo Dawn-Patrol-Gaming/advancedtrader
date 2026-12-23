@@ -3,7 +3,7 @@ object FormMain: TFormMain
   Top = 0
   Caption = 'AdvancedTrader Client'
   ClientHeight = 481
-  ClientWidth = 864
+  ClientWidth = 1000
   Color = clBtnFace
   Constraints.MinHeight = 360
   Constraints.MinWidth = 640
@@ -20,7 +20,7 @@ object FormMain: TFormMain
   object PageControl: TPageControl
     Left = 0
     Top = 0
-    Width = 864
+    Width = 1000
     Height = 462
     ActivePage = TabSheetLog
     Align = alClient
@@ -30,7 +30,7 @@ object FormMain: TFormMain
       object MemoLog: TMemo
         Left = 0
         Top = 0
-        Width = 856
+        Width = 992
         Height = 391
         Align = alClient
         Font.Charset = DEFAULT_CHARSET
@@ -48,7 +48,7 @@ object FormMain: TFormMain
       object PanelLog: TPanel
         Left = 0
         Top = 391
-        Width = 856
+        Width = 992
         Height = 41
         Align = alBottom
         BevelOuter = bvNone
@@ -82,13 +82,127 @@ object FormMain: TFormMain
         end
       end
     end
+    object TabSheetSales: TTabSheet
+      Caption = 'My sales'
+      ImageIndex = 3
+      object PanelSalesFilter: TPanel
+        Left = 0
+        Top = 0
+        Width = 992
+        Height = 39
+        Align = alTop
+        BevelOuter = bvNone
+        TabOrder = 0
+        object ComboBoxPeriod: TComboBox
+          Left = 8
+          Top = 8
+          Width = 121
+          Height = 23
+          Style = csDropDownList
+          ItemIndex = 2
+          TabOrder = 0
+          Text = 'Last 30 days'
+          OnChange = SalesFilterChange
+          Items.Strings = (
+            'Today'
+            'Last 7 days'
+            'Last 30 days'
+            'All')
+        end
+        object ComboBoxGuild: TComboBox
+          Left = 135
+          Top = 8
+          Width = 210
+          Height = 23
+          Style = csDropDownList
+          ItemIndex = 0
+          TabOrder = 1
+          Text = 'All guilds'
+          OnChange = SalesFilterChange
+          Items.Strings = (
+            'All guilds')
+        end
+        object EditSearch: TEdit
+          Left = 351
+          Top = 8
+          Width = 250
+          Height = 23
+          TabOrder = 2
+          TextHint = 'Search item name'
+          OnChange = SalesFilterChange
+        end
+      end
+      object ListViewSales: TListView
+        Left = 0
+        Top = 39
+        Width = 992
+        Height = 364
+        Align = alClient
+        Columns = <
+          item
+            Caption = 'Sold'
+            Width = 125
+          end
+          item
+            Caption = 'Item'
+            Width = 245
+          end
+          item
+            Caption = 'Quality'
+            Width = 70
+          end
+          item
+            Alignment = taRightJustify
+            Caption = 'Quantity'
+            Width = 60
+          end
+          item
+            Alignment = taRightJustify
+            Caption = 'Price'
+            Width = 75
+          end
+          item
+            Alignment = taRightJustify
+            Caption = 'Per unit'
+            Width = 70
+          end
+          item
+            Alignment = taRightJustify
+            Caption = 'Received'
+            Width = 75
+          end
+          item
+            Caption = 'Guild'
+            Width = 115
+          end>
+        OwnerData = True
+        ReadOnly = True
+        RowSelect = True
+        TabOrder = 1
+        ViewStyle = vsReport
+        OnColumnClick = ListViewSalesColumnClick
+        OnData = ListViewSalesData
+        OnResize = ListViewSalesResize
+      end
+      object PanelSalesTotal: TPanel
+        Left = 0
+        Top = 403
+        Width = 992
+        Height = 29
+        Align = alBottom
+        Alignment = taLeftJustify
+        BevelOuter = bvNone
+        BorderWidth = 8
+        TabOrder = 2
+      end
+    end
     object TabSheetGuilds: TTabSheet
       Caption = 'Guilds'
       ImageIndex = 1
       object ListViewGuilds: TListView
         Left = 0
         Top = 0
-        Width = 856
+        Width = 992
         Height = 432
         Align = alClient
         Columns = <
@@ -130,18 +244,18 @@ object FormMain: TFormMain
       Caption = 'Options'
       ImageIndex = 2
       DesignSize = (
-        856
+        992
         432)
       object LabelEsoFolder: TLabel
         Left = 16
-        Top = 120
+        Top = 144
         Width = 266
         Height = 15
         Caption = 'ESO folder ("live" inside "Elder Scrolls Online"):'
       end
       object LabelEsoFolderHint: TLabel
         Left = 16
-        Top = 170
+        Top = 194
         Width = 86
         Height = 15
         Caption = 'Leave empty for'
@@ -179,31 +293,41 @@ object FormMain: TFormMain
         Caption = 'Closing the window keeps the program running in the tray'
         TabOrder = 3
       end
-      object EditEsoFolder: TEdit
+      object CheckBoxUpdateSites: TCheckBox
         Left = 16
-        Top = 141
+        Top = 112
         Width = 737
-        Height = 23
-        Anchors = [akLeft, akTop, akRight]
+        Height = 17
+        Caption =
+          'Update ESO-Hub'#39's and TTC'#39's prices when they are over 20 hour' +
+          's old, by running their programs for a moment'
         TabOrder = 4
       end
+      object EditEsoFolder: TEdit
+        Left = 16
+        Top = 165
+        Width = 873
+        Height = 23
+        Anchors = [akLeft, akTop, akRight]
+        TabOrder = 5
+      end
       object ButtonBrowse: TButton
-        Left = 759
-        Top = 140
+        Left = 895
+        Top = 164
         Width = 82
         Height = 25
         Anchors = [akTop, akRight]
         Caption = 'Browse...'
-        TabOrder = 5
+        TabOrder = 6
         OnClick = ButtonBrowseClick
       end
       object ButtonSave: TButton
         Left = 16
-        Top = 204
+        Top = 228
         Width = 97
         Height = 25
         Caption = 'Save options'
-        TabOrder = 6
+        TabOrder = 7
         OnClick = ButtonSaveClick
       end
     end
@@ -211,7 +335,7 @@ object FormMain: TFormMain
   object StatusBar: TStatusBar
     Left = 0
     Top = 462
-    Width = 864
+    Width = 1000
     Height = 19
     Panels = <>
     SimplePanel = True

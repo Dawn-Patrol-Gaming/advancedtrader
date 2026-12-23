@@ -58,7 +58,7 @@ end
 Login(5)
 Check("no file from the client: nothing happens", #sv.itemFacts, 0)
 
-AdvancedTraderData = { format = 2, region = "NA", wantedId = 7, items = {}, writs = {}, subtypes = "", wanted = {
+AdvancedTraderData = { format = 3, region = "NA", wantedId = 7, items = {}, writs = {}, subtypes = "", wanted = {
     "71198:30:1 500:363:50 300:4:1", "54339:308:50:0:0:0:0:0:0:66309 w119694:5:1:28:194:4:48:16:26:78000",
     "w119705:5:1:199:19:3:1:0:0:50000 w1:5:1:2:3:4:5:6:7:8" } }
 Login(100)

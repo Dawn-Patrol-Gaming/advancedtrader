@@ -3,6 +3,7 @@
 {
   Tests for the client, without a window:
     attests                       made-up history files, prices, price file and database, in a temporary folder
+    attests -sites <live folder>  runs the real programs of ESO-Hub and Tamriel Trade Centre as if their prices were old, and closes them
     attests -real <live folder> [saved variables file]
                                   also reads the real history and price files; nothing in that folder is changed. The price file is left in the
                                   temporary folder for scripts\test_market.lua. The other file can stand in for the addon's answers about items.
@@ -13,7 +14,7 @@
 {$APPTYPE CONSOLE}
 
 uses
-  System.SysUtils, System.Classes, System.IOUtils, System.DateUtils, System.Generics.Collections,
+  Winapi.Windows, System.SysUtils, System.Classes, System.IOUtils, System.DateUtils, System.Generics.Collections,
   Trader.HistoryFile in '..\Trader.HistoryFile.pas',
   Trader.Prices in '..\Trader.Prices.pas',
   Trader.GameFiles in '..\Trader.GameFiles.pas',
@@ -21,6 +22,8 @@ uses
   Trader.ItemFacts in '..\Trader.ItemFacts.pas',
   Trader.Sites in '..\Trader.Sites.pas',
   Trader.Market in '..\Trader.Market.pas',
+  Trader.SiteClients in '..\Trader.SiteClients.pas',
+  Trader.OwnSales in '..\Trader.OwnSales.pas',
   Trader.Log in '..\Trader.Log.pas',
   Trader.Worker in '..\Trader.Worker.pas',
   dmmain in '..\dmmain.pas' {DataModuleMain: TDataModule};
@@ -271,6 +274,8 @@ begin
     CheckText('sorted', Prices[0].ItemKey, 'a');
     CheckNumber('one sale', Prices[0].Price, 15);
     CheckNumber('weighted, without extremes', Prices[1].Price, (1000 + 600 + 11) / 151);
+    CheckNumber('  lowest', Prices[1].Low, 10);
+    CheckNumber('  highest', Prices[1].High, 12);
     CheckNumber('sales counted', Prices[1].Sales, 3);
     CheckNumber('extremes left out', Prices[1].Dropped, 2);
     CheckNumber('median', Prices[1].Median, 11);
@@ -391,9 +396,13 @@ begin
     SetLength(Guild, 2);
     Guild[0].ItemKey := '71198:30:1';
     Guild[0].Price := 55.555;
+    Guild[0].Low := 40;
+    Guild[0].High := 70;
     Guild[0].Sales := 4;
     Guild[1].ItemKey := '900:30:1';
     Guild[1].Price := 1000;
+    Guild[1].Low := 900;
+    Guild[1].High := 1100;
     Guild[1].Sales := 9;
 
     // Before the addon has answered anything.
@@ -420,22 +429,31 @@ begin
 
     Market := BuildMarket(Guild, Hub, Ttc, Facts);
     Text := MarketText(Market.Items);
-    Check('three sources', Text.Contains('71198:30:1=Tr60-75s1483Hr58-60s120Ga55.56s4'#10), Text);
-    Check('armor with trait and weight', Text.Contains('500:363:50=Ta801.25s2Ha400s3'#10), Text);
-    Check('potion by its effects', Text.Contains('54339:308:50:0:0:0:0:0:0:66309=Tl22l3Hl20l2'#10), Text);
-    Check('guild sales only', Text.Contains('900:30:1=Ga1000s9'#10), Text);
-    CheckNumber('priced by TTC', Market.FromTtc, 3);
+    Check('three sources', Text.Contains('71198:30:1=Pr63.25-58-75s1603Tr60-75s1483Hr58-60s120Ga55.56s4'#10), Text);
+    Check('armor with trait and weight', Text.Contains('500:363:50=Pa600.63-400-801.25s5Ta801.25s2Ha400s3'#10), Text);
+    Check('potion by its effects', Text.Contains('54339:308:50:0:0:0:0:0:0:66309=Pl21-20-22l5Tl22l3Hl20l2'#10), Text);
+    Check('guild sales only', Text.Contains('900:30:1=Pg1000-900-1100s9Ga1000s9'#10), Text);
+    Check('one price: written once', Text.Contains('502:3:1=Pl15l1Hl15l1'#10), Text);
+    Check('writ with both prices', Text.Contains('119694:5:1:28:194:4:48:16:26:78000=Pl4500-4000-5000l6Tl4000l2Hl5000l4'#10), Text);
+    Check('alchemy writ with both prices', Text.Contains('119705:5:1:199:19:3:1:0:0:50000=Pl800-700-900l3Tl700l2Hl900l1'#10), Text);
+    CheckNumber('priced by TTC', Market.FromTtc, 5);
     CheckText('questions left', string.Join(' ', Market.Wanted), '900:30:1 501:363:50');
     // Infused on weapons, armor and jewelry is one trait for TTC and three for the game; Charged exists on weapons only.
-    CheckText('writs', MarketText(Market.Writs), '119694:5:1:28:194:4:16:8=Tl4000l2'#10'119694:5:1:28:194:4:2:8=Tl4100l1'#10 +
-      '119694:5:1:28:194:4:33:8=Tl4000l2'#10'119694:5:1:28:194:4:4:8=Tl4000l2'#10'119705:5:1:199:19:3:1:0:5=Tl700l2'#10);
+    CheckText('writs', MarketText(Market.Writs), '119694:5:1:28:194:4:16:8=Pl4000l2Tl4000l2'#10 +
+      '119694:5:1:28:194:4:2:8=Pl4100l1Tl4100l1'#10'119694:5:1:28:194:4:33:8=Pl4000l2Tl4000l2'#10 +
+      '119694:5:1:28:194:4:4:8=Pl4000l2Tl4000l2'#10'119705:5:1:199:19:3:1:0:5=Pl700l2Tl700l2'#10);
+    CheckText('guild sales before asking prices', EncodeResult(TSourcePrice.Build(0, 0, 0, 0, 90, 8), Default(TSourcePrice), Guild[1]),
+      'Pg1000-900-1100s9');
+    CheckText('a sale average before guild sales', EncodeResult(Default(TSourcePrice), TSourcePrice.Build(0, 0, 700, 2, 0, 0), Guild[1]),
+      'Pa700s2');
+    CheckText('no price', EncodeResult(Default(TSourcePrice), Default(TSourcePrice), Default(TGuildPrice)), '');
 
     Content.Region := 'NA';
     Content.Market := Market;
     Text := BuildPriceFile(Content);
     Check('subtypes at level 1, writs left out', Text.Contains('subtypes = "3 30"'), Copy(Text, 1, 200));
     Check('questions in the file', Text.Contains(#10'"900:30:1 501:363:50",'#10), Copy(Text, 1, 300));
-    Check('item in the file', Text.Contains(#10'p["900:30:1"]="Ga1000s9"'#10));
+    Check('item in the file', Text.Contains(#10'p["900:30:1"]="Pg1000-900-1100s9Ga1000s9"'#10));
 
     Market := BuildMarket(Guild, Hub, nil, Facts);
     Check('without TTC nothing is asked', (Length(Market.Wanted) = 0) and (Length(Market.Writs) = 0) and (Market.FromEsoHub = 7));
@@ -447,6 +465,110 @@ begin
     Ttc.Free;
     Hub.Free;
   end;
+end;
+
+procedure TestOwnSales;
+const
+  WRIT = '119694:5:1:28:194:4:48:16:26:';
+var
+  Facts: TItemFacts;
+  Rows, Shown: TArray<TOwnSaleRow>;
+  Filter: TSalesFilter;
+  Totals: TSalesTotals;
+  Market: TMarket;
+  IsNew: Boolean;
+  Quality: Integer;
+  Today: TDateTime;
+
+  procedure AddRow(ASoldAt: TDateTime; const AName: string; AQuality, AQuantity: Integer; APrice, AGuildId: Int64; const AGuild: string);
+  var
+    Row: TOwnSaleRow;
+  begin
+    Row := Default(TOwnSaleRow);
+    Row.SoldAt := ASoldAt;
+    Row.ItemName := AName;
+    Row.Quality := AQuality;
+    Row.Quantity := AQuantity;
+    Row.Price := APrice;
+    Row.GuildId := AGuildId;
+    Row.GuildName := AGuild;
+    Rows := Rows + [Row];
+  end;
+
+  function Order(AColumn: TSalesColumn; ADescending: Boolean): string;
+  var
+    Row: TOwnSaleRow;
+  begin
+    Result := '';
+    for Row in SelectSales(Rows, Filter, AColumn, ADescending) do
+      Result := Result + IntToStr(Row.Price) + ' ';
+  end;
+
+begin
+  Facts := TItemFacts.Create;
+  try
+    CheckText('sale without a name', SaleItemName(Facts, '71198:30:1', Quality), 'Item 71198 (no name yet)');
+    CheckText('writ without a name', SaleItemName(Facts, WRIT + '78000', Quality), 'Sealed writ 119694 (no name yet), 8 vouchers');
+
+    // The items the user sold are asked for first, and without TTC too.
+    Market := BuildMarket(nil, nil, nil, Facts, ['71198:30:1', WRIT + '78000', '71198:30:1']);
+    CheckText('names wanted for own sales', string.Join(' ', Market.Wanted), '71198:30:1 119694:5:1 w' + WRIT + '78000');
+    CheckNumber('  open', Market.Open, 3);
+
+    Facts.AddAnswer('71198:30:1;5;1;0;0;2;1;Rough Maple', IsNew);
+    Facts.AddAnswer('119694:5:1;2000;60;0;0;4;1;Master Clothier Writ', IsNew);
+    Facts.AddAnswer('w' + WRIT + '78000;Bracers of Tests', IsNew);
+    CheckText('sale with a name', SaleItemName(Facts, '71198:30:1', Quality), 'Rough Maple');
+    CheckText('  quality', QualityName(Quality), 'Fine');
+    CheckText('writ with a name', SaleItemName(Facts, WRIT + '78000', Quality), 'Master Clothier Writ: Bracers of Tests, 8 vouchers');
+    CheckText('  half a voucher rounds down', SaleItemName(Facts, WRIT + '15000', Quality), 'Master Clothier Writ: Bracers of Tests, 1 voucher');
+    CheckText('no quality', QualityName(0), '');
+  finally
+    Facts.Free;
+  end;
+
+  Today := EncodeDate(2026, 12, 23) + EncodeTime(18, 0, 0, 0);
+  AddRow(Today - 0.5, 'Rough Maple', 1, 200, 2500, 1, 'Beta');
+  AddRow(Today - 1, 'Sword of Tests', 5, 1, 100, 2, 'alpha');
+  AddRow(Today - 10, 'rough oak', 1, 200, 143, 1, 'Beta');
+  AddRow(Today - 100, 'Rough Maple', 1, 1, 8000, 2, 'alpha');
+
+  // 2,325 gold for 2,500 is what a real mail held.
+  CheckNumber('received', Rows[0].Received, 2325);
+  CheckNumber('  small price', Rows[1].Received, 93);
+  CheckText('per unit', SaleCellText(Rows[0], scPricePerUnit), '13');
+  CheckText('  under one gold', SaleCellText(Rows[2], scPricePerUnit), '< 1');
+
+  Filter := Default(TSalesFilter);
+  CheckText('newest first', Order(scSoldAt, True), '2500 100 143 8000 ');
+  CheckText('oldest first', Order(scSoldAt, False), '8000 143 100 2500 ');
+  CheckText('by item, same name newest first', Order(scItem, False), '2500 8000 143 100 ');
+  CheckText('  and backwards', Order(scItem, True), '100 143 2500 8000 ');
+  CheckText('by price', Order(scPrice, True), '8000 2500 143 100 ');
+  CheckText('by price per unit', Order(scPricePerUnit, True), '8000 100 2500 143 ');
+  CheckText('by quality', Order(scQuality, True), '100 2500 143 8000 ');
+  CheckText('by guild, whatever the case', Order(scGuild, False), '100 8000 2500 143 ');
+
+  Filter.Since := PeriodStart(spToday, Today);
+  CheckText('today', Order(scSoldAt, True), '2500 ');
+  Filter.Since := PeriodStart(spLast7Days, Today);
+  CheckText('last 7 days', Order(scSoldAt, True), '2500 100 ');
+  Filter.Since := PeriodStart(spLast30Days, Today);
+  CheckText('last 30 days', Order(scSoldAt, True), '2500 100 143 ');
+  Filter.Since := PeriodStart(spAll, Today);
+  CheckText('all', Order(scSoldAt, True), '2500 100 143 8000 ');
+  Filter.GuildId := 2;
+  CheckText('one guild', Order(scSoldAt, True), '100 8000 ');
+  Filter.GuildId := 0;
+  Filter.Search := '  ROUGH ';
+  CheckText('search', Order(scSoldAt, True), '2500 143 8000 ');
+  Filter.Search := 'maple rough';
+  Shown := SelectSales(Rows, Filter, scSoldAt, True);
+  Totals := TotalSales(Shown);
+  CheckNumber('search for two words', Totals.Sales, 2);
+  CheckNumber('  total', Totals.Price, 10500);
+  CheckNumber('  received', Totals.Received, 2325 + 7440);
+  CheckNumber('nothing sold', TotalSales(nil).Sales, 0);
 end;
 
 procedure TestStoreAndPriceFile(const AFolder: string);
@@ -536,7 +658,7 @@ begin
     PriceName := TPath.Combine(AFolder, 'AddOns\AdvancedTraderData\Prices.lua');
     Text := TFile.ReadAllText(PriceName, TEncoding.UTF8);
     Check('no byte order mark', TFile.ReadAllBytes(PriceName)[0] = Ord('-'));
-    Check('price line', Text.Contains('p["71198:30:1"]="Ga51'), Text);
+    Check('price line', Text.Contains('p["71198:30:1"]="Pg51'), Text);
     Text := TFile.ReadAllText(TPath.Combine(AFolder, 'AddOns\AdvancedTraderData\AdvancedTraderData.addon'));
     Check('API version taken from AdvancedTrader', Text.Contains('## APIVersion: 101060 101061'));
     Check('no temporary file left', Length(TDirectory.GetFiles(TPath.Combine(AFolder, 'AddOns\AdvancedTraderData'))) = 2);
@@ -544,6 +666,229 @@ begin
     Data.Free;
     History.Free;
     Facts.Free;
+  end;
+end;
+
+const
+  STAND_IN = '-standin';
+
+// This program, copied and started again as one of the sites' programs: -standin <what to do> <file to write>
+procedure ActAsSiteClient(const AAction, AFileName: string);
+const
+  LIFE_MS = 20000; // ends by itself if a test fails to close it
+var
+  Client: TSiteClient;
+begin
+  if AAction = 'launch' then // like ESO-Hub's program: starts the real one and ends
+  begin
+    Client := Default(TSiteClient);
+    Client.FileName := ParamStr(0);
+    Client.Parameters := STAND_IN + ' update "' + AFileName + '"';
+    TRunningClient.Create(Client).Free;
+    Exit;
+  end; // if AAction = 'launch' then
+  Sleep(300);
+  if AAction = 'update' then
+    TFile.WriteAllText(AFileName, SAMPLE_TTC);
+  if AAction <> 'end' then
+    Sleep(LIFE_MS);
+end;
+
+procedure TestSiteClients(const AFolder: string);
+const
+  OLD = 21 * 60 * 60;
+var
+  Log: TTraderLog;
+  RealTimes: TSiteClientTimes;
+  Yesterday: Int64;
+  Lines: string;
+
+  function StandIn(const AName, AAction: string): TSiteClient;
+  begin
+    Result.Site := AName;
+    Result.PriceFolder := TPath.Combine(AFolder, AName);
+    Result.FileName := TPath.Combine(Result.PriceFolder, 'Client\Client.exe');
+    Result.Parameters := Format('%s %s "%s"', [STAND_IN, AAction, TPath.Combine(Result.PriceFolder, 'PriceTableNA.lua')]);
+    TDirectory.CreateDirectory(TPath.GetDirectoryName(Result.FileName));
+    TFile.WriteAllText(TPath.Combine(Result.PriceFolder, 'PriceTableNA.lua'), 'old');
+    TFile.Copy(ParamStr(0), Result.FileName);
+  end;
+
+  // Returns how often new files were reported.
+  function RunToEnd(ARefresh: TSiteRefresh): Integer;
+  var
+    Started: UInt64;
+  begin
+    Result := 0;
+    Started := TThread.GetTickCount64;
+    while ARefresh.Active and (TThread.GetTickCount64 - Started < 10000) do
+    begin
+      Sleep(50);
+      if ARefresh.Step then
+        Inc(Result);
+    end; // while ARefresh.Active and ...
+    Lines := string.Join(#10, Log.TakeLines);
+  end;
+
+  procedure TestOne(const AName, AAction, AWanted: string; ANewFiles: Integer);
+  var
+    Client: TSiteClient;
+    Refresh: TSiteRefresh;
+  begin
+    Client := StandIn(AName, AAction);
+    Refresh := TSiteRefresh.Create(Log, [Client]);
+    try
+      Refresh.StartIfOld(AName, DateTimeToUnix(Now, False) - 19 * 60 * 60);
+      Check(AName + ': 19 hours is not old', not Refresh.Active);
+      Refresh.StartIfOld('Another site', 0);
+      Check(AName + ': only its own site', not Refresh.Active);
+      Refresh.StartIfOld(AName, Yesterday);
+      Check(AName + ': started', Refresh.Active and Client.IsRunning);
+      CheckNumber(AName + ': new files', RunToEnd(Refresh), ANewFiles);
+      Check(AName + ': log', Lines.Contains(AWanted), Lines);
+      Sleep(100);
+      Check(AName + ': nothing left running', (not Refresh.Active) and (not Client.IsRunning));
+      Refresh.StartIfOld(AName, Yesterday);
+      Check(AName + ': not again right away', not Refresh.Active);
+    finally
+      Refresh.Free;
+    end;
+  end;
+
+var
+  Client: TSiteClient;
+  Refresh: TSiteRefresh;
+  Other: TRunningClient;
+begin
+  RealTimes := TSiteRefresh.Times;
+  TSiteRefresh.Times.LeastRunMs := 1200;
+  TSiteRefresh.Times.SettleMs := 300;
+  TSiteRefresh.Times.MostRunMs := 2500;
+  Yesterday := DateTimeToUnix(Now, False) - OLD;
+  Log := TTraderLog.Create;
+  try
+    TestOne('updates', 'update', 'it has been closed', 1);
+    TestOne('launcher', 'launch', 'it has been closed', 1);
+    TestOne('nothing new', 'wait', 'had nothing new; it has been closed', 0);
+    TestOne('ends', 'end', 'it has ended by itself', 0);
+
+    // Somebody else's is left alone.
+    Client := StandIn('others', 'wait');
+    Other := TRunningClient.Create(Client);
+    Refresh := TSiteRefresh.Create(Log, [Client]);
+    try
+      Refresh.StartIfOld('others', Yesterday);
+      Refresh.StartIfOld('others', Yesterday);
+      Check('running already: not started again', not Refresh.Active);
+      Lines := string.Join(#10, Log.TakeLines);
+      Check('  told once', Lines.Contains('already running') and (Lines.IndexOf('already running') = Lines.LastIndexOf('already running')), Lines);
+      FreeAndNil(Refresh);
+      Check('  and not closed', not Other.HasEnded);
+    finally
+      Refresh.Free;
+      Other.Quit;
+      Other.Free;
+    end;
+
+    // Closing the client also closes what it has started.
+    Client := StandIn('client closed', 'wait');
+    Refresh := TSiteRefresh.Create(Log, [Client]);
+    Refresh.StartIfOld('client closed', 0);
+    Check('no prices at all: started', Client.IsRunning);
+    Refresh.Free;
+    Sleep(200);
+    Check('  closed together with the client', not Client.IsRunning);
+
+    Client.FileName := TPath.Combine(AFolder, 'not there.exe');
+    Refresh := TSiteRefresh.Create(Log, [Client]);
+    Refresh.StartIfOld('client closed', 0);
+    Check('not installed: nothing happens', not Refresh.Active);
+    Refresh.Free;
+  finally
+    Log.Free;
+    TSiteRefresh.Times := RealTimes;
+  end;
+end;
+
+// The worker notices that there are no prices, has them fetched, and reads them before the program is closed.
+procedure TestWorkerRefresh(const AFolder: string);
+var
+  Live, Lines, Text: string;
+  Log: TTraderLog;
+  Worker: TTraderWorker;
+  Client: TSiteClient;
+  RealTimes: TSiteClientTimes;
+  Started: UInt64;
+begin
+  Live := TPath.Combine(AFolder, 'live');
+  TDirectory.CreateDirectory(TPath.Combine(Live, 'GuildHistory'));
+  Client := TtcClient(Live);
+  TDirectory.CreateDirectory(TPath.GetDirectoryName(Client.FileName));
+  TFile.Copy(ParamStr(0), Client.FileName);
+  Client.Parameters := Format('%s update "%s"', [STAND_IN, TtcPriceFile(Live, 'NA')]);
+  TFile.WriteAllText(TtcNameFile(Live), SAMPLE_NAMES);
+
+  RealTimes := TSiteRefresh.Times;
+  TSiteRefresh.Times.LeastRunMs := 3500;
+  TSiteRefresh.Times.SettleMs := 300;
+  Log := TTraderLog.Create;
+  Log.Verbose := True;
+  Worker := TTraderWorker.Create(Log, Live, TPath.Combine(AFolder, 'sales.db'), [Client]);
+  try
+    Lines := '';
+    Started := TThread.GetTickCount64;
+    repeat
+      Sleep(50);
+      Lines := Lines + string.Join(#10, Log.TakeLines) + #10;
+    until Lines.Contains('is done; it has been closed') or (TThread.GetTickCount64 - Started > 12000);
+    for Text in ['There are no prices of Tamriel Trade Centre; starting', 'has brought new prices', 'Tamriel Trade Centre: ',
+      'is done; it has been closed'] do
+    begin
+      Check('worker fetches prices: ' + Text, Lines.Contains(Text), Lines);
+      Lines := Lines.Substring(Lines.IndexOf(Text)); // in this order
+    end; // for Text in ... do
+    Sleep(100);
+    Check('  nothing left running', not Client.IsRunning);
+  finally
+    Worker.Free;
+    Log.Free;
+    TSiteRefresh.Times := RealTimes;
+  end;
+end;
+
+// The real programs. They are started exactly as the client does it; only the prices count as old.
+procedure RunRealSites(const ALiveFolder: string);
+var
+  Log: TTraderLog;
+  Refresh: TSiteRefresh;
+  Started: UInt64;
+  Line: string;
+  Before, After: HWND;
+begin
+  Log := TTraderLog.Create;
+  Log.Verbose := True;
+  Refresh := TSiteRefresh.Create(Log, [EsoHubClient(ALiveFolder), TtcClient(ALiveFolder)]);
+  try
+    Before := GetForegroundWindow;
+    Refresh.StartIfOld(SITE_ESO_HUB, DateTimeToUnix(Now, False) - 21 * 60 * 60);
+    Refresh.StartIfOld(SITE_TTC, DateTimeToUnix(Now, False) - 21 * 60 * 60);
+    Started := TThread.GetTickCount64;
+    repeat
+      Sleep(1000);
+      Refresh.Step;
+      for Line in Log.TakeLines do
+        Writeln(Line);
+      After := GetForegroundWindow;
+      if After <> Before then
+        Writeln('  window in front changed after ', TThread.GetTickCount64 - Started, ' ms');
+      Before := After;
+    until not Refresh.Active;
+    Sleep(500);
+    Check('ESO-Hub closed', not EsoHubClient(ALiveFolder).IsRunning);
+    Check('Tamriel Trade Centre closed', not TtcClient(ALiveFolder).IsRunning);
+  finally
+    Refresh.Free;
+    Log.Free;
   end;
 end;
 
@@ -556,7 +901,8 @@ var
   Log: TTraderLog;
   Worker: TTraderWorker;
   Lines: string;
-  Triggers: Integer;
+  Triggers, SalesVersion: Integer;
+  Sales: TArray<TOwnSaleRow>;
 
   procedure WriteFile(const AName, AText: string);
   begin
@@ -612,18 +958,30 @@ begin
   Log := TTraderLog.Create;
   Worker := TTraderWorker.Create(Log, Live, TPath.Combine(AFolder, 'worker\sales.db'));
   try
-    WaitFor('prices at the start', 'p["71198:30:1"]="Hr58-60s120Ga', False);
+    WaitFor('prices at the start', 'p["71198:30:1"]="Pr59-58-60s120Hr58-60s120Ga', False);
     WaitFor('watching', 'Watching', True);
+    SalesVersion := 0;
+    Check('worker: own sales handed over', Worker.OwnSales(SalesVersion, Sales));
+    CheckNumber('  none while the account is not known', Length(Sales), 0);
+    Check('  and only once', not Worker.OwnSales(SalesVersion, Sales));
     WriteFile('SavedVariables\AdvancedTrader.lua', '["@Me"] = { ["itemFacts"] = { [1] = "' + SAMPLE_ANSWERS + '", } }');
     Trigger;
-    WaitFor('TTC''s prices once the game has named the items', 'p["71198:30:1"]="Tr60-75s1483Hr58-60s120Ga', False);
+    WaitFor('TTC''s prices once the game has named the items', 'p["71198:30:1"]="Pr63.25-58-75s1603Tr60-75s1483Hr58-60s120Ga', False);
+    Check('worker: own sales change with the account', Worker.OwnSales(SalesVersion, Sales) and (Length(Sales) = 1));
+    if Length(Sales) = 1 then
+    begin
+      CheckText('  item', Sales[0].ItemName, 'Rough "Test" Maple');
+      CheckText('  guild without a name', Sales[0].GuildName, 'Guild 610555');
+      CheckNumber('  price', Sales[0].Price, 2500);
+      Check('  local time', Abs(Sales[0].SoldAt - Now) < 5 / MinsPerDay, DateTimeToStr(Sales[0].SoldAt));
+    end; // if Length(Sales) = 1 then
     WriteFile(HubName, Copy(SAMPLE_HUB, 1, 400));
     Trigger;
     WaitFor('half a file is noticed', 'Could not read ESO-Hub', True);
-    Check('worker: and the prices stay', PriceFile.Contains('p["71198:30:1"]="Tr60-75s1483Hr58-60s120Ga'));
+    Check('worker: and the prices stay', PriceFile.Contains('p["71198:30:1"]="Pr63.25-58-75s1603Tr60-75s1483Hr58-60s120Ga'));
     WriteFile(HubName, StringReplace(SAMPLE_HUB, 'slsl:58', 'slsl:57', []));
     Trigger;
-    WaitFor('new prices of a site', 'p["71198:30:1"]="Tr60-75s1483Hr57-60s120Ga', False);
+    WaitFor('new prices of a site', 'p["71198:30:1"]="Pr63-57-75s1603Tr60-75s1483Hr57-60s120Ga', False);
   finally
     Worker.Free;
     Log.Free;
@@ -715,20 +1073,44 @@ begin
 end;
 
 var
-  Folder: string;
+  Folder, Part: string;
+
+// -part <name> runs one part only, each in a folder of its own, so that the slow parts can run at the same time.
+function Wanted(const APart: string): Boolean;
 begin
+  Result := (Part = '') or SameText(Part, APart);
+end;
+
+begin
+  if ParamStr(1) = STAND_IN then
+  begin
+    ActAsSiteClient(ParamStr(2), ParamStr(3));
+    Exit;
+  end; // if ParamStr(1) = STAND_IN then
   ReportMemoryLeaksOnShutdown := True;
-  Folder := TPath.Combine(TPath.GetTempPath, 'attests');
+  if SameText(ParamStr(1), '-part') then
+    Part := ParamStr(2);
+  Folder := TPath.Combine(TPath.GetTempPath, 'attests' + Part);
   try
     if TDirectory.Exists(Folder) then
       TDirectory.Delete(Folder, True);
     TDirectory.CreateDirectory(Folder);
-    TestHistoryFile;
-    TestPrices;
-    TestFacts;
-    TestSites;
-    TestStoreAndPriceFile(Folder);
-    TestWorker(Folder);
+    if Wanted('data') then
+    begin
+      TestHistoryFile;
+      TestPrices;
+      TestFacts;
+      TestSites;
+      TestOwnSales;
+      TestStoreAndPriceFile(Folder);
+      TestWorker(Folder); // continues with the folder of the test before
+    end; // if Wanted('data') then
+    if Wanted('clients') then
+      TestSiteClients(TPath.Combine(Folder, 'clients'));
+    if Wanted('refresh') then
+      TestWorkerRefresh(TPath.Combine(Folder, 'refresh'));
+    if (ParamCount = 2) and SameText(ParamStr(1), '-sites') then
+      RunRealSites(ParamStr(2));
     if (ParamCount >= 2) and SameText(ParamStr(1), '-real') then
       TestRealFiles(ParamStr(2), Folder, ParamStr(3));
   except

@@ -14,6 +14,8 @@ uses
   Trader.ItemFacts in 'Trader.ItemFacts.pas',
   Trader.Sites in 'Trader.Sites.pas',
   Trader.Market in 'Trader.Market.pas',
+  Trader.SiteClients in 'Trader.SiteClients.pas',
+  Trader.OwnSales in 'Trader.OwnSales.pas',
   Trader.Log in 'Trader.Log.pas';
 
 {$R *.res}

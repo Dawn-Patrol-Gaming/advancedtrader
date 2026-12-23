@@ -247,7 +247,7 @@ begin
   Result := not Existing.EndsWith(Prices);
   if Result then
     WriteWholeFile(PriceName, '-- Written by the AdvancedTrader client. Do not edit; it is replaced whenever prices change.'#10 +
-      'AdvancedTraderData = {'#10'    format = 2,'#10 + CREATED_PREFIX + IntToStr(DateTimeToUnix(ACreated, False)) + ','#10 + Prices);
+      'AdvancedTraderData = {'#10'    format = 3,'#10 + CREATED_PREFIX + IntToStr(DateTimeToUnix(ACreated, False)) + ','#10 + Prices);
 end;
 
 { TAddonFacts }

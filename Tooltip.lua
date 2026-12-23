@@ -1,37 +1,96 @@
--- Everything about an item's price in two lines on its tooltip, e.g.
---   AdvancedTrader: 720 gold, stack of 200: 144,000
---   TTC 640 to 800, ESO-Hub 700 to 750, your guilds 690 (43 sold)
--- Meant to replace the blocks TTC and ESO-Hub add themselves, which can be turned off in their
--- settings. The first line is the one number
--- deal ratings and listing pre-fill are based on.
+-- An item's price in a few short lines on its tooltip, e.g.
+--   AdvancedTrader: 720 gold
+--   Stack of 200: 144,000
+--
+--   TTC: 640 to 800
+--   ESO-Hub: 700 to 750
+--   Your guilds: 690 (43 sold)
+-- Meant to replace the blocks TTC and ESO-Hub add themselves; the setting hideOtherTooltips turns
+-- those off. The first line is the one number deal ratings and listing pre-fill are based on.
 
 local AT = AdvancedTrader
 
 local LABEL_COLOR = "6EB5FF"
 local TEXT_COLOR = "C5C29E"
-local SOURCE_COLOR = "8F8D77"
+local NUMBER_COLOR = "FFFFFF"
 
 -- Said only when the price isn't based on a suggested price.
 local BASIS_NOTE = { average = " (sales average)", guild = " (your guilds)", asking = " (asking prices only)" }
 
-local function PriceLine(itemLink, stackCount)
-    if not AT.sv.showTooltipPrice then return nil end
+local function Line(labelColor, label, text)
+    return string.format("|c%s%s:|r |c%s%s|r", labelColor, label, NUMBER_COLOR, text)
+end
+
+-- Lines that belong together are one text with line breaks: separate tooltip lines have a wide gap.
+local function PriceText(itemLink, stackCount)
     local price, _, basis = AT.GetReferencePrice(itemLink)
     if not price then return nil end
-    local text = string.format("%s gold%s", AT.FormatGold(price), BASIS_NOTE[basis] or "")
+    local note = BASIS_NOTE[basis] and string.format("|c%s%s|r", TEXT_COLOR, BASIS_NOTE[basis]) or ""
+    local text = Line(LABEL_COLOR, AT.displayName, AT.FormatGold(price) .. " gold") .. note
     if stackCount and stackCount > 1 then
-        text = string.format("%s, stack of %d: %s", text, stackCount, AT.FormatGold(price * stackCount))
+        text = text .. "\n" .. Line(TEXT_COLOR, "Stack of " .. stackCount, AT.FormatGold(price * stackCount))
     end
-    return string.format("|c%s%s:|r |c%s%s|r", LABEL_COLOR, AT.displayName, TEXT_COLOR, text)
+    return text
+end
+
+local function SourceText(itemLink)
+    local lines = {}
+    for _, source in ipairs(AT.GetSourceTexts(itemLink)) do
+        lines[#lines + 1] = Line(TEXT_COLOR, source.name, source.text)
+    end
+    return table.concat(lines, "\n")
+end
+
+-- For the offline test as well: the texts for the tooltip, without the control.
+function AT.GetTooltipTexts(itemLink, stackCount)
+    if not AT.sv.showTooltipPrice then return nil end
+    local price = PriceText(itemLink, stackCount)
+    if not price then return nil end
+    return price, AT.sv.showTooltipSources and SourceText(itemLink) or nil
 end
 
 local function AddPriceLine(control, itemLink, stackCount)
-    local line = PriceLine(itemLink, stackCount)
-    if not line then return end
+    local price, sources = AT.GetTooltipTexts(itemLink, stackCount)
+    if not price then return end
     ZO_Tooltip_AddDivider(control)
-    control:AddLine(line)
-    if AT.sv.showTooltipSources then
-        control:AddLine(string.format("|c%s%s|r", SOURCE_COLOR, AT.DescribeSources(itemLink)))
+    control:AddLine(price, "ZoFontWinH4")
+    if sources and sources ~= "" then control:AddLine(sources) end
+end
+
+-- The switches of TTC's and ESO-Hub's own tooltip blocks: the settings table, the names in it, and whose
+-- settings they are (ESO-Hub can keep them per character).
+local function GetOtherSwitches()
+    local others = {}
+    local ttc = TamrielTradeCentre and TamrielTradeCentre.Settings
+    if ttc then
+        others[#others + 1] = { owner = "TTC", settings = ttc, names = { "EnableItemToolTipPricing" } }
+    end
+    local hub = LibEsoHubPrices and LibEsoHubPrices.internal
+    if hub and hub.sv then
+        local perCharacter = hub.svChar and hub.svChar.accountWide == false
+        others[#others + 1] = { owner = perCharacter and "ESO-Hub " .. GetCurrentCharacterId() or "ESO-Hub",
+            settings = hub.sv, names = { "showListingsTooltip", "showSalesTooltip" } }
+    end
+    return others
+end
+
+-- Turns the other addons' tooltips off in their own saved settings, so that they don't look prices up
+-- for nothing. What was turned off here is remembered, and only that is turned on again. Runs at every
+-- login, for addons installed later and for settings kept per character.
+function AT.UpdateOtherTooltips()
+    local hide = AT.sv.hideOtherTooltips and AT.sv.showTooltipPrice
+    local turnedOff = AT.sv.otherTooltipsTurnedOff
+    for _, other in ipairs(GetOtherSwitches()) do
+        for _, name in ipairs(other.names) do
+            local key = other.owner .. " " .. name
+            if hide and other.settings[name] then
+                other.settings[name] = false
+                turnedOff[key] = true
+            elseif not hide and turnedOff[key] then
+                other.settings[name] = true
+                turnedOff[key] = nil
+            end
+        end
     end
 end
 
@@ -47,6 +106,7 @@ local function HookTradingHouse()
 end
 
 function AT.InitializeTooltips()
+    AT.UpdateOtherTooltips() -- both have loaded by now, being optional dependencies
     ZO_PostHook(ItemTooltip, "SetBagItem", function(control, bagId, slotIndex)
         AddPriceLine(control, GetItemLink(bagId, slotIndex), GetSlotStackSize(bagId, slotIndex))
     end)
@@ -59,6 +119,12 @@ function AT.InitializeTooltips()
     ZO_PostHook(ItemTooltip, "SetAttachedMailItem", function(control, mailId, attachmentIndex)
         local _, stackCount = GetAttachedItemInfo(mailId, attachmentIndex)
         AddPriceLine(control, GetAttachedItemLink(mailId, attachmentIndex), stackCount)
+    end)
+    ZO_PostHook(ItemTooltip, "SetTradeItem", function(control, who, tradeIndex)
+        AddPriceLine(control, GetTradeItemLink(who, tradeIndex))
+    end)
+    ZO_PostHook(ItemTooltip, "SetQuestReward", function(control, rewardIndex)
+        AddPriceLine(control, GetQuestRewardItemLink(rewardIndex))
     end)
     ZO_PostHook(ItemTooltip, "SetStoreItem", function(control, entryIndex)
         AddPriceLine(control, GetStoreItemLink(entryIndex))

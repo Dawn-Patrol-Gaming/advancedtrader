@@ -27,6 +27,7 @@ type
   TGuildPrice = record
     ItemKey: string;
     Price: Double; // per unit
+    Low, High: Double; // cheapest and dearest of the counted sales, per unit
     Median: Double;
     Sales: Integer; // counted
     Dropped: Integer; // left out as extremes
@@ -85,6 +86,9 @@ begin
     begin
       Inc(TotalPrice, Line.Price);
       Inc(TotalQuantity, Line.Quantity);
+      if Result.Sales = 0 then
+        Result.Low := Line.UnitPrice; // the lines are sorted
+      Result.High := Line.UnitPrice;
       Inc(Result.Sales);
     end // if (ALines.Count < EXTREME_MIN_SALES) or ...
     else

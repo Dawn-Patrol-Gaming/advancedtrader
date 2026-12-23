@@ -11,7 +11,7 @@ interface
 
 uses
   Winapi.Windows, System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, Trader.Log, Trader.HistoryFile, Trader.GameFiles,
-  Trader.Prices, Trader.Sites, Trader.ItemFacts, dmmain;
+  Trader.Prices, Trader.Sites, Trader.ItemFacts, Trader.OwnSales, Trader.SiteClients, dmmain;
 
 type
   TGuildStatus = record
@@ -52,7 +52,13 @@ type
     FFactsStamp: TFileStamp;
     FItemFacts: TItemFacts;
     FSiteStamps: string; // names, sizes and times of the sites' files that the current price file was made from
+    FEsoHubUpdated: Int64; // unix time of the prices last read; 0 when there are none
+    FTtcUpdated: Int64;
+    FSiteRefresh: TSiteRefresh;
     FData: TDataModuleMain;
+    FOwnSales: TArray<TOwnSaleRow>; // guarded by FStatusLock; replaced as a whole, never changed in place
+    FOwnSalesVersion: Integer; // guarded by FStatusLock
+    FOwnSalesChanged: Boolean; // sales, item names or guild names have changed since the last PublishOwnSales
     procedure PublishStatus(ABusy: Boolean; const ASummary: string);
     function StampOf(const AFileName: string): TFileStamp;
     function WaitOrStop(AMilliseconds: Cardinal): Boolean;
@@ -63,21 +69,28 @@ type
     function LoadEsoHub(out APrices: TEsoHubPrices): Boolean;
     function LoadTtc(out APrices: TTtcPrices): Boolean;
     function GuildName(AGuildId: Int64): string;
+    procedure PublishOwnSales;
+    function OwnItemKeys: TArray<string>;
     // Returns nil when the file could not be read; the reason is in the log and in the guild's status.
     function ReadHistoryFile(const AFileName: string): THistoryFile;
     function ProcessFile(const AFileName: string; out AAdded: Integer): Boolean;
     // Returns False when the price file could not be brought up to date and has to be tried again.
     function UpdatePrices: Boolean;
     procedure Process(AReadAll: Boolean);
+    procedure TryProcess(AReadAll: Boolean);
+    procedure RefreshOldSites;
     procedure WatchLoop;
   protected
     procedure Execute; override;
   public
-    constructor Create(ALog: TTraderLog; const ALiveFolder, ADatabaseName: string);
+    // ASiteClients: the programs that may be started when a site's prices are old; none by default.
+    constructor Create(ALog: TTraderLog; const ALiveFolder, ADatabaseName: string; const ASiteClients: TArray<TSiteClient> = nil);
     destructor Destroy; override;
     procedure ReadNow;
     procedure Stop;
     function Status: TWorkerStatus;
+    // Returns False when nothing has changed since AVersion, which starts at 0 and is moved on here.
+    function OwnSales(var AVersion: Integer; out ASales: TArray<TOwnSaleRow>): Boolean;
   end;
 
 implementation
@@ -88,12 +101,14 @@ uses
 const
   SETTLE_MS = 2000; // the game writes several files one after the other
   RECHECK_MS = 60000; // look anyway, in case Windows did not report a change
+  REFRESH_MS = 1000; // while a site's program is running
   READ_ATTEMPTS = 5;
   RETRY_MS = 1000;
   SECONDS_PER_DAY = 24 * 60 * 60;
 
-constructor TTraderWorker.Create(ALog: TTraderLog; const ALiveFolder, ADatabaseName: string);
+constructor TTraderWorker.Create(ALog: TTraderLog; const ALiveFolder, ADatabaseName: string; const ASiteClients: TArray<TSiteClient> = nil);
 begin
+  FSiteRefresh := TSiteRefresh.Create(ALog, ASiteClients);
   FLog := ALog;
   FLiveFolder := ALiveFolder;
   FDatabaseName := ADatabaseName;
@@ -105,6 +120,7 @@ begin
   FFacts := TAddonFacts.Create;
   FItemFacts := TItemFacts.Create;
   FStatus.Summary := 'Starting';
+  FOwnSalesChanged := True;
   inherited Create(False);
 end;
 
@@ -112,6 +128,7 @@ destructor TTraderWorker.Destroy;
 begin
   Stop;
   WaitFor;
+  FSiteRefresh.Free; // closes the sites' programs that are still running
   FItemFacts.Free;
   FFacts.Free;
   FStamps.Free;
@@ -144,6 +161,64 @@ begin
   finally
     FStatusLock.Leave;
   end;
+end;
+
+function TTraderWorker.OwnSales(var AVersion: Integer; out ASales: TArray<TOwnSaleRow>): Boolean;
+begin
+  ASales := nil;
+  FStatusLock.Enter;
+  try
+    Result := FOwnSalesVersion <> AVersion;
+    if Result then
+    begin
+      ASales := FOwnSales;
+      AVersion := FOwnSalesVersion;
+    end; // if Result then
+  finally
+    FStatusLock.Leave;
+  end;
+end;
+
+procedure TTraderWorker.PublishOwnSales;
+var
+  Stored: TArray<TOwnSale>;
+  Rows: TArray<TOwnSaleRow>;
+  I: Integer;
+begin
+  if not FOwnSalesChanged then
+    Exit;
+  Stored := FData.OwnSales(0);
+  SetLength(Rows, Length(Stored));
+  for I := 0 to High(Stored) do
+  begin
+    Rows[I].SoldAt := UnixToDateTime(Stored[I].SaleTime, False);
+    Rows[I].ItemKey := Stored[I].ItemKey;
+    Rows[I].ItemName := SaleItemName(FItemFacts, Stored[I].ItemKey, Rows[I].Quality);
+    Rows[I].Quantity := Stored[I].Quantity;
+    Rows[I].Price := Stored[I].Price;
+    Rows[I].GuildId := Stored[I].GuildId;
+    Rows[I].GuildName := GuildName(Stored[I].GuildId);
+  end; // for I := 0 to High(Stored) do
+
+  FStatusLock.Enter;
+  try
+    FOwnSales := Rows;
+    Inc(FOwnSalesVersion);
+  finally
+    FStatusLock.Leave;
+  end;
+  FOwnSalesChanged := False;
+  FLog.Detail(Format('My sales: %d', [Length(Rows)]));
+end;
+
+// Only this thread replaces FOwnSales, so it can read it without the lock.
+function TTraderWorker.OwnItemKeys: TArray<string>;
+var
+  I: Integer;
+begin
+  SetLength(Result, Length(FOwnSales));
+  for I := 0 to High(FOwnSales) do
+    Result[I] := FOwnSales[I].ItemKey;
 end;
 
 procedure TTraderWorker.PublishStatus(ABusy: Boolean; const ASummary: string);
@@ -312,6 +387,8 @@ begin
 
     Stored := FData.StoreSales(History, FFacts, AddedKeys, FItemFacts);
     AAdded := Stored.Added;
+    if (Stored.Own > 0) or (Stored.MarkedOwn > 0) then
+      FOwnSalesChanged := True;
     Since := DateTimeToUnix(Now, False) - PRICE_DAYS * SECONDS_PER_DAY;
 
     Guild := Default(TGuildStatus);
@@ -362,6 +439,7 @@ var
 begin
   Result := True;
   APrices := nil;
+  FEsoHubUpdated := 0;
   Files := EsoHubPriceFiles(FLiveFolder, FFacts.Region);
   if Length(Files) = 0 then
   begin
@@ -375,6 +453,7 @@ begin
       FLog.Detail('Reading ' + FileName);
       APrices.LoadFromBytes(LoadSharedFile(FileName));
     end; // for FileName in Files do
+    FEsoHubUpdated := APrices.Updated;
     FLog.Detail(Format('  ESO-Hub: %d item price(s) of %s', [APrices.Prices.Count, DateTimeToStr(UnixToDateTime(APrices.Updated, False))]));
   except
     on E: Exception do
@@ -394,6 +473,7 @@ var
 begin
   Result := True;
   APrices := nil;
+  FTtcUpdated := 0;
   PriceName := TtcPriceFile(FLiveFolder, FFacts.Region);
   ItemName := TtcNameFile(FLiveFolder);
   if not (TFile.Exists(PriceName) and TFile.Exists(ItemName)) then
@@ -407,6 +487,7 @@ begin
     APrices.LoadPrices(LoadSharedFile(PriceName));
     FLog.Detail('Reading ' + ItemName);
     APrices.LoadNames(LoadSharedFile(ItemName));
+    FTtcUpdated := APrices.Updated;
     FLog.Detail(Format('  Tamriel Trade Centre: %d price(s) of %s', [APrices.Prices.Count, DateTimeToStr(UnixToDateTime(APrices.Updated, False))]));
   except
     on E: Exception do
@@ -452,11 +533,13 @@ begin
   Ttc := nil;
   try
     // The sites' data is not kept in memory; it is only needed here, and reading it takes less than a second.
-    Result := LoadEsoHub(EsoHub) and LoadTtc(Ttc);
+    // Both are always read, so that the age of both is known.
+    Result := LoadEsoHub(EsoHub);
+    Result := LoadTtc(Ttc) and Result;
     if not Result then
       Exit; // the last price file stays; it is better than one without that site
     Content.Region := FFacts.Region;
-    Content.Market := BuildMarket(Prices, EsoHub, Ttc, FItemFacts);
+    Content.Market := BuildMarket(Prices, EsoHub, Ttc, FItemFacts, OwnItemKeys);
   finally
     Ttc.Free;
     EsoHub.Free;
@@ -468,7 +551,7 @@ begin
       '%d extreme one(s) left out). The game loads them at the next login or /reloadui.', [Length(Content.Market.Items) + 0.0,
       Content.Market.FromEsoHub + 0.0, Content.Market.FromTtc + 0.0, Content.Market.FromGuilds + 0.0, Sales + 0.0, PRICE_DAYS, Dropped]));
     if Content.Market.Open > 0 then
-      FLog.Info(Format('%.0n item(s) have no name yet, which TTC''s prices need. The game will be asked for %.0n of them.',
+      FLog.Info(Format('%.0n item(s) have no name yet, which TTC''s prices and the My sales page need. The game will be asked for %.0n of them.',
         [Content.Market.Open + 0.0, Length(Content.Market.Wanted) + 0.0]));
   end // if WritePriceFile(FLiveFolder, Content, Now) then
   else
@@ -494,7 +577,12 @@ begin
   Started := GetTickCount64;
   PublishStatus(True, 'Reading');
   if LoadFacts(NewItems) then
+  begin
     AReadAll := True;
+    FOwnSalesChanged := True;
+  end; // if LoadFacts(NewItems) then
+  if NewItems > 0 then
+    FOwnSalesChanged := True;
   TotalAdded := 0;
   ReadCount := 0;
   Files := TDirectory.GetFiles(HistoryFolder(FLiveFolder), '*.dat');
@@ -516,6 +604,7 @@ begin
     end; // if ProcessFile(FileName, Added) then
   end; // for FileName in Files do
 
+  PublishOwnSales; // before the prices, which can fail when a site's file cannot be read
   SiteStamps := CurrentSiteStamps;
   if (ReadCount > 0) or (NewItems > 0) or (SiteStamps <> FSiteStamps) then
   begin
@@ -528,14 +617,40 @@ begin
   PublishStatus(False, Format('Last checked %s', [TimeToStr(Now)]));
 end;
 
+procedure TTraderWorker.TryProcess(AReadAll: Boolean);
+begin
+  try
+    Process(AReadAll);
+    RefreshOldSites;
+  except
+    on E: Exception do
+    begin
+      FLog.Error(E.ClassName + ': ' + E.Message);
+      PublishStatus(False, 'Error; see the log');
+    end; // on E: Exception do
+  end;
+end;
+
+procedure TTraderWorker.RefreshOldSites;
+begin
+  if Terminated then
+    Exit;
+  FSiteRefresh.StartIfOld(SITE_ESO_HUB, FEsoHubUpdated);
+  FSiteRefresh.StartIfOld(SITE_TTC, FTtcUpdated);
+  if FSiteRefresh.Active then
+    PublishStatus(True, 'Updating the prices of ' + FSiteRefresh.ActiveSites);
+end;
+
 procedure TTraderWorker.WatchLoop;
 var
   Change: THandle;
   Handles: array [0 .. 2] of THandle;
-  Count, Signal: Cardinal;
-  ReadAll: Boolean;
+  Count, Signal, Timeout: Cardinal;
+  ReadAll, WasActive: Boolean;
+  LastProcess: UInt64;
 begin
   Change := INVALID_HANDLE_VALUE;
+  LastProcess := GetTickCount64;
   try
     while not Terminated do
     begin
@@ -553,9 +668,17 @@ begin
       Count := 2;
       if Change <> INVALID_HANDLE_VALUE then
         Count := 3;
-      Signal := WaitForMultipleObjects(Count, @Handles, False, RECHECK_MS);
+      WasActive := FSiteRefresh.Active;
+      Timeout := RECHECK_MS;
+      if WasActive then
+        Timeout := REFRESH_MS;
+      Signal := WaitForMultipleObjects(Count, @Handles, False, Timeout);
       if Terminated or (Signal = WAIT_OBJECT_0) then
         Break;
+      // While a site's program is running, only its files are looked at every second; everything else keeps its pace.
+      if WasActive and (not FSiteRefresh.Step) and FSiteRefresh.Active and (Signal = WAIT_TIMEOUT) and
+        (GetTickCount64 - LastProcess < RECHECK_MS) then
+        Continue;
 
       ReadAll := False;
       if Signal = WAIT_OBJECT_0 + 1 then
@@ -583,15 +706,8 @@ begin
       else
         FLog.Detail('Regular check');
 
-      try
-        Process(ReadAll);
-      except
-        on E: Exception do
-        begin
-          FLog.Error(E.ClassName + ': ' + E.Message);
-          PublishStatus(False, 'Error; see the log');
-        end; // on E: Exception do
-      end;
+      TryProcess(ReadAll);
+      LastProcess := GetTickCount64;
     end; // while not Terminated do
   finally
     if Change <> INVALID_HANDLE_VALUE then
@@ -610,15 +726,8 @@ begin
       FData.OpenDatabase(FDatabaseName);
       FData.LoadItemFacts(FItemFacts);
       FLog.Detail(Format('%d item name(s) in the database', [FItemFacts.Items.Count]));
-      try
-        Process(True);
-      except
-        on E: Exception do
-        begin
-          FLog.Error(E.ClassName + ': ' + E.Message);
-          PublishStatus(False, 'Error; see the log');
-        end; // on E: Exception do
-      end;
+      PublishOwnSales; // at once, and also when the game's folder is not found
+      TryProcess(True);
       WatchLoop;
     finally
       FreeAndNil(FData);

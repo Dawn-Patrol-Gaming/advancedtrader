@@ -42,6 +42,7 @@ function AT.InitializeSettings()
         author = "@g0thiCiCecReaM",
         version = AT.version,
         registerForDefaults = true,
+        registerForRefresh = true, -- some options are only available while another one is on
     })
 
     local sv, defaults = AT.sv, AT.defaults
@@ -78,19 +79,59 @@ function AT.InitializeSettings()
         {
             type = "checkbox",
             name = "Price on tooltips",
-            tooltip = "Add a line to item tooltips with AdvancedTrader's price and the value of the whole stack.",
+            tooltip = "Add AdvancedTrader's price and the value of the whole stack to item tooltips.",
             getFunc = function() return sv.showTooltipPrice end,
-            setFunc = function(value) sv.showTooltipPrice = value end,
+            setFunc = function(value)
+                sv.showTooltipPrice = value
+                AT.UpdateOtherTooltips()
+            end,
             default = defaults.showTooltipPrice,
         },
         {
             type = "checkbox",
             name = "Sources on tooltips",
-            tooltip = "Add a second line with what TTC, ESO-Hub and your own guilds say. With this you can turn off the price blocks TTC and ESO-Hub add to tooltips themselves, in their own settings.",
+            tooltip = "Add a line each for what TTC, ESO-Hub and your own guilds say.",
             getFunc = function() return sv.showTooltipSources end,
             setFunc = function(value) sv.showTooltipSources = value end,
             disabled = function() return not sv.showTooltipPrice end,
             default = defaults.showTooltipSources,
+        },
+        {
+            type = "checkbox",
+            name = "Turn off TTC's and ESO-Hub's tooltips",
+            tooltip = "Turn off the price blocks TTC and ESO-Hub add to tooltips themselves, in those addons' own settings, as long as AdvancedTrader's price is on tooltips. Unticking this turns on again what it turned off. Untick it before removing AdvancedTrader.",
+            getFunc = function() return sv.hideOtherTooltips end,
+            setFunc = function(value)
+                sv.hideOtherTooltips = value
+                AT.UpdateOtherTooltips()
+            end,
+            disabled = function() return not sv.showTooltipPrice end,
+            default = defaults.hideOtherTooltips,
+        },
+        {
+            type = "checkbox",
+            name = "Guild trader price in the Value column",
+            tooltip = "Show what the whole stack should bring at a guild trader, in yellow, instead of what a merchant pays. Applies to the backpack, banks, craft bag and deconstruction lists, also for sorting. Bound and stolen items and items without a price keep the merchant's value.",
+            getFunc = function() return sv.showInventoryPrice end,
+            setFunc = function(value)
+                sv.showInventoryPrice = value
+                AT.RefreshInventoryValues()
+            end,
+            default = defaults.showInventoryPrice,
+        },
+        {
+            type = "dropdown",
+            name = "Unit price for the Value column",
+            tooltip = "Which price is multiplied by the size of the stack. Lowest and highest are the ends of the price ranges TTC and ESO-Hub suggest. Average is the price on the tooltip.",
+            choices = { "Lowest", "Average", "Highest" },
+            choicesValues = { "lowest", "average", "highest" },
+            getFunc = function() return sv.inventoryPriceType end,
+            setFunc = function(value)
+                sv.inventoryPriceType = value
+                AT.RefreshInventoryValues()
+            end,
+            disabled = function() return not sv.showInventoryPrice end,
+            default = defaults.inventoryPriceType,
         },
         {
             type = "checkbox",

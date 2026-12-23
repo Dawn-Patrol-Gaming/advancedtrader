@@ -1,20 +1,21 @@
 unit frmmain;
 
 {
-  frmmain - tray icon, log, guild overview and options. All work is done by the worker thread (Trader.Worker); a timer takes over its messages and
-  its status.
+  frmmain - tray icon, log, own sales, guild overview and options. All work is done by the worker thread (Trader.Worker); a timer takes over
+  its messages, its status and the sales.
 }
 
 interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls,
-  Vcl.ExtCtrls, Vcl.Menus, options_comp, Trader.Log, Trader.Worker;
+  Vcl.ExtCtrls, Vcl.Menus, options_comp, Trader.Log, Trader.OwnSales, Trader.Worker;
 
 type
   TFormMain = class(TForm)
     PageControl: TPageControl;
     TabSheetLog: TTabSheet;
+    TabSheetSales: TTabSheet;
     TabSheetGuilds: TTabSheet;
     TabSheetOptions: TTabSheet;
     MemoLog: TMemo;
@@ -22,11 +23,18 @@ type
     ButtonReadNow: TButton;
     ButtonClearLog: TButton;
     ButtonOpenLogFolder: TButton;
+    PanelSalesFilter: TPanel;
+    ComboBoxPeriod: TComboBox;
+    ComboBoxGuild: TComboBox;
+    EditSearch: TEdit;
+    ListViewSales: TListView;
+    PanelSalesTotal: TPanel;
     ListViewGuilds: TListView;
     CheckBoxVerbose: TCheckBox;
     CheckBoxLogToFile: TCheckBox;
     CheckBoxStartWithWindows: TCheckBox;
     CheckBoxCloseToTray: TCheckBox;
+    CheckBoxUpdateSites: TCheckBox;
     LabelEsoFolder: TLabel;
     EditEsoFolder: TEdit;
     ButtonBrowse: TButton;
@@ -54,12 +62,22 @@ type
     procedure ButtonBrowseClick(Sender: TObject);
     procedure ButtonSaveClick(Sender: TObject);
     procedure CheckBoxVerboseClick(Sender: TObject);
+    procedure SalesFilterChange(Sender: TObject);
+    procedure ListViewSalesData(Sender: TObject; Item: TListItem);
+    procedure ListViewSalesColumnClick(Sender: TObject; Column: TListColumn);
+    procedure ListViewSalesResize(Sender: TObject);
   private
     FLog: TTraderLog;
     FWorker: TTraderWorker;
     FExiting: Boolean;
     FLogFileFailed: Boolean;
     FShownGuilds: string;
+    FSales: TArray<TOwnSaleRow>; // all of them
+    FSalesVersion: Integer;
+    FShownSales: TArray<TOwnSaleRow>; // after filter and order
+    FSaleGuilds: TArray<Int64>; // the guilds in ComboBoxGuild, after "All guilds"
+    FSalesColumn: TSalesColumn;
+    FSalesDescending: Boolean;
     procedure LoadOptions;
     procedure StartWorker;
     procedure StopWorker;
@@ -67,6 +85,10 @@ type
     procedure ShowLines(const ALines: TArray<string>);
     procedure WriteLogFile(const ALines: TArray<string>);
     procedure ShowStatus;
+    procedure TakeSales;
+    procedure FillSaleGuilds;
+    procedure ShowSales;
+    procedure ShowSortArrow;
   protected
     procedure WndProc(var Message: TMessage); override;
   public
@@ -89,7 +111,8 @@ function LogFolder: string;
 implementation
 
 uses
-  System.IOUtils, System.UITypes, System.Win.Registry, Common.App, Common.Options, Common.Shell, Trader.GameFiles;
+  Winapi.CommCtrl, System.IOUtils, System.UITypes, System.Win.Registry, System.Generics.Collections, Common.App, Common.Options, Common.Shell,
+  Trader.GameFiles, Trader.SiteClients;
 
 {$R *.dfm}
 
@@ -178,6 +201,11 @@ begin
     Options.OptionByName('EsoFolder').AsString := EmptyStr;
     Options.SaveToRegistry;
   end; // if not Options.OptionExists('CloseToTray') then
+  if not Options.OptionExists('UpdateSites') then // added later
+  begin
+    Options.OptionByName('UpdateSites').AsBoolean := True;
+    Options.SaveToRegistry;
+  end; // if not Options.OptionExists('UpdateSites') then
   DisplayOptions(TabSheetOptions, Options);
 end;
 
@@ -189,8 +217,14 @@ begin
 end;
 
 procedure TFormMain.StartWorker;
+var
+  SiteClients: TArray<TSiteClient>;
 begin
-  FWorker := TTraderWorker.Create(FLog, LiveFolder, TPath.Combine(DataFolder, 'sales.db'));
+  FSalesVersion := 0;
+  SiteClients := nil;
+  if Options.OptionByName('UpdateSites').AsBoolean then
+    SiteClients := [EsoHubClient(LiveFolder), TtcClient(LiveFolder)];
+  FWorker := TTraderWorker.Create(FLog, LiveFolder, TPath.Combine(DataFolder, 'sales.db'), SiteClients);
 end;
 
 procedure TFormMain.StopWorker;
@@ -204,6 +238,9 @@ begin
   LoadOptions;
   FLog.Verbose := Options.OptionByName('Verbose').AsBoolean;
   LabelEsoFolderHint.Caption := 'Leave empty for ' + DefaultLiveFolder;
+  FSalesColumn := scSoldAt;
+  FSalesDescending := True;
+  ShowSales;
   TrayIcon.Icon := Application.Icon;
   TrayIcon.Visible := True;
   FLog.Info('AdvancedTrader client started');
@@ -275,6 +312,7 @@ begin
     WriteLogFile(Lines);
   end; // if Length(Lines) > 0 then
   ShowStatus;
+  TakeSales;
 end;
 
 procedure TFormMain.ShowLines(const ALines: TArray<string>);
@@ -378,6 +416,161 @@ begin
   end;
 end;
 
+procedure TFormMain.TakeSales;
+var
+  Sales: TArray<TOwnSaleRow>;
+begin
+  if (not Assigned(FWorker)) or (not FWorker.OwnSales(FSalesVersion, Sales)) then
+    Exit;
+  FSales := Sales;
+  FillSaleGuilds;
+  ShowSales;
+end;
+
+// The chosen guild stays chosen; its name can have become known in the meantime.
+procedure TFormMain.FillSaleGuilds;
+var
+  Sale: TOwnSaleRow;
+  Chosen: Int64;
+  Names: TStringList;
+  Guilds: TDictionary<string, Int64>;
+  I: Integer;
+begin
+  Chosen := 0;
+  if ComboBoxGuild.ItemIndex > 0 then
+    Chosen := FSaleGuilds[ComboBoxGuild.ItemIndex - 1];
+  Names := TStringList.Create;
+  Guilds := TDictionary<string, Int64>.Create;
+  try
+    for Sale in FSales do
+      if Guilds.TryAdd(Sale.GuildName, Sale.GuildId) then
+        Names.Add(Sale.GuildName);
+    Names.Sort;
+    SetLength(FSaleGuilds, Names.Count);
+    ComboBoxGuild.Items.BeginUpdate;
+    try
+      ComboBoxGuild.Items.Clear;
+      ComboBoxGuild.Items.Add('All guilds');
+      ComboBoxGuild.ItemIndex := 0;
+      for I := 0 to Names.Count - 1 do
+      begin
+        FSaleGuilds[I] := Guilds[Names[I]];
+        ComboBoxGuild.Items.Add(Names[I]);
+        if FSaleGuilds[I] = Chosen then
+          ComboBoxGuild.ItemIndex := I + 1;
+      end; // for I := 0 to Names.Count - 1 do
+    finally
+      ComboBoxGuild.Items.EndUpdate;
+    end;
+  finally
+    Guilds.Free;
+    Names.Free;
+  end;
+end;
+
+procedure TFormMain.ShowSales;
+var
+  Filter: TSalesFilter;
+  Totals: TSalesTotals;
+begin
+  Filter := Default(TSalesFilter);
+  Filter.Since := PeriodStart(TSalesPeriod(ComboBoxPeriod.ItemIndex), Now);
+  if ComboBoxGuild.ItemIndex > 0 then
+    Filter.GuildId := FSaleGuilds[ComboBoxGuild.ItemIndex - 1];
+  Filter.Search := EditSearch.Text;
+  FShownSales := SelectSales(FSales, Filter, FSalesColumn, FSalesDescending);
+
+  ListViewSales.ClearSelection;
+  ListViewSales.Items.Count := Length(FShownSales);
+  ListViewSales.Invalidate;
+  ShowSortArrow;
+  ListViewSalesResize(ListViewSales);
+
+  Totals := TotalSales(FShownSales);
+  if Length(FSales) = 0 then
+    PanelSalesTotal.Caption := 'None of your sales are stored yet. They show up here after the game has saved its guild history.'
+  else if Totals.Sales = 0 then
+    PanelSalesTotal.Caption := 'No sales match.'
+  else
+    PanelSalesTotal.Caption := Format('Sales: %.0n, for %.0n gold; %.0n gold received after the trader''s %d%% cut',
+      [Totals.Sales + 0.0, Totals.Price + 0.0, Totals.Received + 0.0, HOUSE_CUT_PERCENT]);
+end;
+
+procedure TFormMain.ShowSortArrow;
+var
+  Header: HWND;
+  Item: THDItem;
+  I: Integer;
+begin
+  Header := ListView_GetHeader(ListViewSales.Handle);
+  for I := 0 to ListViewSales.Columns.Count - 1 do
+  begin
+    Item := Default(THDItem);
+    Item.Mask := HDI_FORMAT;
+    Header_GetItem(Header, I, Item);
+    Item.fmt := Item.fmt and not (HDF_SORTUP or HDF_SORTDOWN);
+    if I = Ord(FSalesColumn) then
+      if FSalesDescending then
+        Item.fmt := Item.fmt or HDF_SORTDOWN
+      else
+        Item.fmt := Item.fmt or HDF_SORTUP;
+    Header_SetItem(Header, I, Item);
+  end; // for I := 0 to ListViewSales.Columns.Count - 1 do
+end;
+
+procedure TFormMain.SalesFilterChange(Sender: TObject);
+begin
+  ShowSales;
+end;
+
+procedure TFormMain.ListViewSalesData(Sender: TObject; Item: TListItem);
+var
+  Column: TSalesColumn;
+begin
+  if Item.Index > High(FShownSales) then
+    Exit;
+  Item.Caption := SaleCellText(FShownSales[Item.Index], Low(TSalesColumn));
+  for Column := Succ(Low(TSalesColumn)) to High(TSalesColumn) do
+    Item.SubItems.Add(SaleCellText(FShownSales[Item.Index], Column));
+end;
+
+// The item name gets the room the other columns leave; names of writs are long.
+// NOTE: the list is also resized while it is being created, before Windows has its columns. Reading a width at that moment gives 0, and the VCL
+// keeps the 0 as the column's width; the column is gone from then on.
+procedure TFormMain.ListViewSalesResize(Sender: TObject);
+const
+  MIN_WIDTH = 150;
+  SCROLL_BAR_AND_BORDER = 22; // always left free, or a horizontal scroll bar shows up together with the vertical one
+var
+  I, Room: Integer;
+begin
+  if (not ListViewSales.HandleAllocated) or
+    (Header_GetItemCount(ListView_GetHeader(ListViewSales.Handle)) < ListViewSales.Columns.Count) then
+    Exit;
+  Room := ListViewSales.Width - ListViewSales.ScaleValue(SCROLL_BAR_AND_BORDER);
+  for I := 0 to ListViewSales.Columns.Count - 1 do
+    if I <> Ord(scItem) then
+      Dec(Room, ListViewSales.Columns[I].Width);
+  if Room < MIN_WIDTH then
+    Room := MIN_WIDTH;
+  if ListViewSales.Columns[Ord(scItem)].Width <> Room then
+    ListViewSales.Columns[Ord(scItem)].Width := Room;
+end;
+
+// Names start at A, everything else at the largest or newest; a second click turns the order around.
+procedure TFormMain.ListViewSalesColumnClick(Sender: TObject; Column: TListColumn);
+var
+  Clicked: TSalesColumn;
+begin
+  Clicked := TSalesColumn(Column.Index);
+  if Clicked = FSalesColumn then
+    FSalesDescending := not FSalesDescending
+  else
+    FSalesDescending := not (Clicked in [scItem, scGuild]);
+  FSalesColumn := Clicked;
+  ShowSales;
+end;
+
 procedure TFormMain.ButtonClearLogClick(Sender: TObject);
 begin
   MemoLog.Clear;
@@ -413,6 +606,7 @@ end;
 procedure TFormMain.ButtonSaveClick(Sender: TObject);
 var
   OldFolder, NewFolder: string;
+  UpdatedSites: Boolean;
 begin
   NewFolder := Trim(EditEsoFolder.Text);
   if (NewFolder <> EmptyStr) and (not TDirectory.Exists(HistoryFolder(NewFolder))) then
@@ -423,16 +617,17 @@ begin
   end; // if (NewFolder <> EmptyStr) and ...
 
   OldFolder := LiveFolder;
+  UpdatedSites := Options.OptionByName('UpdateSites').AsBoolean;
   SaveOptions(TabSheetOptions, Options);
   Options.SaveToRegistry;
   SetAutoStart(CheckBoxStartWithWindows.Checked);
   FLogFileFailed := False;
   FLog.Info('Options saved');
-  if not SameText(OldFolder, LiveFolder) then
+  if (not SameText(OldFolder, LiveFolder)) or (UpdatedSites <> CheckBoxUpdateSites.Checked) then
   begin
     StopWorker;
     StartWorker;
-  end; // if not SameText(OldFolder, LiveFolder) then
+  end; // if (not SameText(OldFolder, LiveFolder)) or ...
 end;
 
 end.

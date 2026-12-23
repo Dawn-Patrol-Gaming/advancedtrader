@@ -2,6 +2,8 @@ unit Trader.Market;
 
 {
   Trader.Market - puts ESO-Hub, Tamriel Trade Centre and the user's own guilds together, one line per item, and lists what the game has to name.
+
+  Every line starts with the finished prices, so that the game only has to look them up.
 }
 
 interface
@@ -12,7 +14,7 @@ uses
 type
   TPriceLine = record
     Key: string;
-    Value: string; // the sources one after the other, each as TSourcePrice.Encode gives it
+    Value: string; // EncodeResult, then the sources one after the other, each as TSourcePrice.Encode gives it
   end;
 
   TMarket = record
@@ -25,8 +27,20 @@ type
     FromEsoHub, FromTtc, FromGuilds: Integer; // items with a price from this source
   end;
 
+// The finished prices of an item, e.g. Pr722.5-640-800s1603: what they are based on, average, lowest, highest and the number of sales (s) or listings
+// (l). One number stands for all three when they are the same. The basis is the first of these that any source has:
+//   r suggested ranges: middle of the range middles, lowest low end, highest high end
+//   a average sale prices of the sites
+//   g the user's own guilds
+//   l average asking prices; last, because they are usually far above real sales
+// The sites are not weighted by their number of sales, because ESO-Hub's would drown out TTC's.
+// NOTE: Price.lua has the same order for items that are not in the file.
+function EncodeResult(const ATtc, AEsoHub: TSourcePrice; const AGuild: TGuildPrice): string;
+
 // AEsoHub and ATtc may be nil.
-function BuildMarket(const AGuild: TArray<TGuildPrice>; AEsoHub: TEsoHubPrices; ATtc: TTtcPrices; AFacts: TItemFacts): TMarket;
+// AOwnKeys: the items the user has sold; the game is asked for their names first.
+function BuildMarket(const AGuild: TArray<TGuildPrice>; AEsoHub: TEsoHubPrices; ATtc: TTtcPrices; AFacts: TItemFacts;
+  const AOwnKeys: TArray<string> = nil): TMarket;
 
 implementation
 
@@ -39,6 +53,93 @@ type
     GuildSales: Integer;
     Count: Integer;
   end;
+
+function EncodeResult(const ATtc, AEsoHub: TSourcePrice; const AGuild: TGuildPrice): string;
+var
+  Average, Lowest, Highest: Double;
+  Sales, Listings: Integer;
+
+  function Combine(AKind: TPriceKind): Boolean;
+  var
+    Source: TSourcePrice;
+    Found: Integer;
+  begin
+    Found := 0;
+    Average := 0;
+    for Source in [ATtc, AEsoHub] do
+      if Source.Kind = AKind then
+      begin
+        if (Found = 0) or (Source.Low < Lowest) then
+          Lowest := Source.Low;
+        if (Found = 0) or (Source.High > Highest) then
+          Highest := Source.High;
+        Average := Average + (Source.Low + Source.High) / 2;
+        Inc(Found);
+      end; // if Source.Kind = AKind then
+    Result := Found > 0;
+    if Result then
+      Average := Average / Found;
+  end;
+
+  procedure AddCount(const ASource: TSourcePrice);
+  begin
+    if ASource.CountIsSales then
+      Inc(Sales, ASource.Count)
+    else
+      Inc(Listings, ASource.Count);
+  end;
+
+var
+  Basis: Char;
+  AverageText, LowestText, HighestText: string;
+begin
+  Sales := 0;
+  Listings := 0;
+  Lowest := 0;
+  Highest := 0;
+  AddCount(ATtc);
+  AddCount(AEsoHub);
+  if Combine(pkSuggested) then
+    Basis := 'r'
+  else if Combine(pkAverage) then
+    Basis := 'a'
+  else if AGuild.Price > 0 then
+  begin
+    Basis := 'g';
+    Average := AGuild.Price;
+    Lowest := AGuild.Low;
+    Highest := AGuild.High;
+    Sales := AGuild.Sales;
+  end // else if AGuild.Price > 0 then
+  else if Combine(pkAsking) then
+    Basis := 'l'
+  else
+    Exit('');
+
+  AverageText := FormatPrice(Average);
+  LowestText := FormatPrice(Lowest);
+  HighestText := FormatPrice(Highest);
+  Result := 'P' + Basis + AverageText;
+  if (LowestText <> AverageText) or (HighestText <> AverageText) then
+    Result := Result + '-' + LowestText + '-' + HighestText;
+  if Sales > 0 then
+    Result := Result + 's' + IntToStr(Sales)
+  else
+    Result := Result + 'l' + IntToStr(Listings);
+end;
+
+// What TTC tells writs apart by: WritQuestion, the game's trait type (0 for none) and the vouchers. GetKeys in Price.lua builds the same.
+function WritPriceKey(const ANumbers: TKeyNumbers): string;
+var
+  Trait: Cardinal;
+begin
+  if IsAlchemyWrit(ANumbers) then
+    Trait := 0
+  else
+    Trait := ANumbers[7];
+  // Vouchers are rounded as the game does it, a half down.
+  Result := Format('%s:%u:%u', [WritQuestion(ANumbers), Trait, (ANumbers[High(ANumbers)] + 4999) div 10000]);
+end;
 
 procedure SortLines(ALines: TList<TPriceLine>);
 begin
@@ -93,11 +194,10 @@ begin
   end;
 end;
 
-function BuildWrits(const AKeys: TArray<string>; ATtc: TTtcPrices; AFacts: TItemFacts): TArray<TPriceLine>;
+// TTC's prices for writs, by WritPriceKey.
+procedure CollectWrits(const AKeys: TArray<string>; ATtc: TTtcPrices; AFacts: TItemFacts; AWrits: TDictionary<string, TSourcePrice>);
 var
   Done: TDictionary<string, Boolean>;
-  Lines: TList<TPriceLine>;
-  Line: TPriceLine;
   Key, Question, Wanted: string;
   Numbers: TKeyNumbers;
   Fact: TItemFact;
@@ -107,7 +207,6 @@ var
   Trait: Integer;
 begin
   Done := TDictionary<string, Boolean>.Create;
-  Lines := TList<TPriceLine>.Create;
   try
     for Key in AKeys do
     begin
@@ -126,73 +225,108 @@ begin
         if Length(Traits) = 0 then
           Traits := [0];
         for Trait in Traits do
-        begin
-          Line.Key := Format('%s:%d:%d', [Question, Trait, Writ.Vouchers]);
-          Line.Value := Writ.Price.Encode('T');
-          Lines.Add(Line);
-        end; // for Trait in Traits do
+          AWrits.AddOrSetValue(Format('%s:%d:%d', [Question, Trait, Writ.Vouchers]), Writ.Price);
       end; // for Writ in Found do
     end; // for Key in AKeys do
-    SortLines(Lines);
-    Result := Lines.ToArray;
   finally
-    Lines.Free;
     Done.Free;
   end;
 end;
 
-function BuildMarket(const AGuild: TArray<TGuildPrice>; AEsoHub: TEsoHubPrices; ATtc: TTtcPrices; AFacts: TItemFacts): TMarket;
+function WritLines(AWrits: TDictionary<string, TSourcePrice>): TArray<TPriceLine>;
 var
-  Guild: TDictionary<string, TGuildPrice>;
   Lines: TList<TPriceLine>;
   Line: TPriceLine;
-  Keys: TArray<string>;
+  Writ: TPair<string, TSourcePrice>;
+begin
+  Lines := TList<TPriceLine>.Create;
+  try
+    for Writ in AWrits do
+    begin
+      Line.Key := Writ.Key;
+      Line.Value := EncodeResult(Writ.Value, Default(TSourcePrice), Default(TGuildPrice)) + Writ.Value.Encode('T');
+      Lines.Add(Line);
+    end; // for Writ in AWrits do
+    SortLines(Lines);
+    Result := Lines.ToArray;
+  finally
+    Lines.Free;
+  end;
+end;
+
+function BuildMarket(const AGuild: TArray<TGuildPrice>; AEsoHub: TEsoHubPrices; ATtc: TTtcPrices; AFacts: TItemFacts;
+  const AOwnKeys: TArray<string> = nil): TMarket;
+var
+  Guild: TDictionary<string, TGuildPrice>;
+  Writs: TDictionary<string, TSourcePrice>;
+  Lines: TList<TPriceLine>;
+  Line: TPriceLine;
+  Keys, Questions: TArray<string>;
   Key: string;
   GuildPrice: TGuildPrice;
-  Price: TSourcePrice;
-  Fact: TItemFact;
+  TtcPrice, HubPrice: TSourcePrice;
+
+  function FindTtcPrice: Boolean;
+  var
+    Numbers: TKeyNumbers;
+    Fact: TItemFact;
+  begin
+    if not Assigned(ATtc) then
+      Exit(False);
+    if ParseItemKey(Key, Numbers) and IsWrit(Numbers) then
+      Result := Writs.TryGetValue(WritPriceKey(Numbers), TtcPrice)
+    else
+      Result := AFacts.TryGetItem(Key, Fact) and ATtc.TryGetPrice(Key, Fact, TtcPrice);
+  end;
+
 begin
   Result := Default(TMarket);
   Guild := TDictionary<string, TGuildPrice>.Create;
+  Writs := TDictionary<string, TSourcePrice>.Create;
   Lines := TList<TPriceLine>.Create;
   try
     for GuildPrice in AGuild do
       if GuildPrice.Price > 0 then
         Guild.Add(GuildPrice.ItemKey, GuildPrice);
     Keys := RankKeys(Guild, AEsoHub);
+    if Assigned(ATtc) then
+      CollectWrits(Keys, ATtc, AFacts, Writs);
 
     for Key in Keys do
     begin
       Line.Key := Key;
-      Line.Value := '';
-      if Assigned(ATtc) and AFacts.TryGetItem(Key, Fact) and ATtc.TryGetPrice(Key, Fact, Price) then
-      begin
-        Line.Value := Price.Encode('T');
-        Inc(Result.FromTtc);
-      end; // if Assigned(ATtc) and ...
-      if Assigned(AEsoHub) and AEsoHub.Prices.TryGetValue(Key, Price) then
-      begin
-        Line.Value := Line.Value + Price.Encode('H');
-        Inc(Result.FromEsoHub);
-      end; // if Assigned(AEsoHub) and ...
+      // A source without a price leaves its part empty.
+      if FindTtcPrice then
+        Inc(Result.FromTtc)
+      else
+        TtcPrice := Default(TSourcePrice);
+      if Assigned(AEsoHub) and AEsoHub.Prices.TryGetValue(Key, HubPrice) then
+        Inc(Result.FromEsoHub)
+      else
+        HubPrice := Default(TSourcePrice);
       if Guild.TryGetValue(Key, GuildPrice) then
-      begin
-        Line.Value := Line.Value + TSourcePrice.Build(0, 0, GuildPrice.Price, GuildPrice.Sales, 0, 0).Encode('G');
-        Inc(Result.FromGuilds);
-      end; // if Guild.TryGetValue(Key, GuildPrice) then
-      Lines.Add(Line);
+        Inc(Result.FromGuilds)
+      else
+        GuildPrice := Default(TGuildPrice);
+      Line.Value := EncodeResult(TtcPrice, HubPrice, GuildPrice) + TtcPrice.Encode('T') + HubPrice.Encode('H') +
+        TSourcePrice.Build(0, 0, GuildPrice.Price, GuildPrice.Sales, 0, 0).Encode('G');
+      if Line.Value <> '' then
+        Lines.Add(Line);
     end; // for Key in Keys do
     SortLines(Lines);
     Result.Items := Lines.ToArray;
 
-    // Names are only needed to find an item in TTC's file.
+    // Names are needed to find an item in TTC's file, and to show the user's own sales; the latter come first.
+    Questions := AOwnKeys;
     if Assigned(ATtc) then
     begin
-      Result.Writs := BuildWrits(Keys, ATtc, AFacts);
-      Result.Wanted := AFacts.OpenQuestions(Keys, MAX_WANTED, Result.Open);
+      Result.Writs := WritLines(Writs);
+      Questions := Questions + Keys;
     end; // if Assigned(ATtc) then
+    Result.Wanted := AFacts.OpenQuestions(Questions, MAX_WANTED, Result.Open);
   finally
     Lines.Free;
+    Writs.Free;
     Guild.Free;
   end;
 end;
