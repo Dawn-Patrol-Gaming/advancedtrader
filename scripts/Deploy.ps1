@@ -13,6 +13,7 @@
     LibHistoireStub is mirrored into AddOns\LibHistoire only when that folder is missing or already
     holds the stub. If the real LibHistoire is still there it is never overwritten: move it out of
     AddOns first (somewhere outside AddOns, since the game also loads addons in nested folders).
+    scripts\Setup.ps1 does that, and everything else a computer needs the first time.
 
     Saved variables live in ..\SavedVariables and are never touched.
     Adapted from WritCrafter's scripts\Deploy.ps1.
@@ -81,7 +82,7 @@ if (Test-Path $stubDestination) {
     $isStub = (Test-Path $stubManifest) -and (Select-String -Path $stubManifest -SimpleMatch 'AdvancedTrader stub' -Quiet)
     if (-not $isStub) {
         $deployStub = $false
-        Write-Warning "$stubDestination is the real LibHistoire; not replacing it. Move it outside AddOns, then deploy again."
+        Write-Warning "$stubDestination is the real LibHistoire; not replacing it. Run scripts\Setup.ps1 to move it out of AddOns."
     }
 }
 

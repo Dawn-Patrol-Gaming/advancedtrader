@@ -72,6 +72,9 @@ AwesomeGuildStore (which requires LibHistoire) keep loading. See the comment at 
 
 ## Development
 
+- `scripts\Setup.ps1` sets up a computer, with the game closed: it moves Master Merchant, the real
+  LibHistoire and AwesomeGuildStore to `AddOns_backup` beside `AddOns`, deploys the addon, and builds the
+  client if Delphi is installed. It can be run again at any time.
 - `scripts\Deploy.ps1` runs the offline checks and copies the addon and the stub into `AddOns`.
   It never overwrites the real LibHistoire.
 - `luajit scripts/check.lua` and `python -I scripts/check_lua.py` are the offline checks.
