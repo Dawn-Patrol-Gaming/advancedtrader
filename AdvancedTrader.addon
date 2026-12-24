@@ -27,7 +27,12 @@ store/Results.lua
 store/Searches.lua
 store/Import.lua
 store/Sales.lua
-store/Rows.xml
+store/Groups.lua
+store/Templates.xml
+store/Browse.xml
+store/Sell.xml
+store/Listings.xml
+store/Window.xml
 store/Widgets.lua
 store/Browse.lua
 store/Sell.lua

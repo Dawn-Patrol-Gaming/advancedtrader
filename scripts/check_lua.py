@@ -5,7 +5,8 @@ Not a full parser. It catches the mistakes that most often stop an ESO addon fro
   - strings left open at the end of a line
   - C-style operators (!=, &&, ||) that Lua doesn't have
   - accidental globals (top-level assignments without `local`)
-  - manifest entries that don't exist, and .lua files the manifest forgot
+  - manifest entries that don't exist, and .lua or .xml files the manifest forgot
+  - .xml files that can't be read
   - SecurePostHook on a control (it only accepts tables)
   - tonumber() wrapped directly around a call, which throws when the call returns nothing
   - `local a, b = x and f()`: and/or keep only a call's first value, so b is always nil
@@ -15,6 +16,7 @@ Usage: python -I scripts/check_lua.py
 import pathlib
 import re
 import sys
+import xml.etree.ElementTree
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
@@ -169,6 +171,16 @@ def check_addon(root, manifest_name, skip_dirs):
         if rel not in listed:
             errors.append(f"{manifest_name}: '{rel}' is not listed")
         errors.extend(check_file(root / rel))
+    for path in sorted(root.rglob("*.xml")):
+        rel = path.relative_to(root)
+        if skip_dirs.intersection(rel.parts):
+            continue
+        if rel.as_posix() not in listed:
+            errors.append(f"{manifest_name}: '{rel.as_posix()}' is not listed")
+        try:
+            xml.etree.ElementTree.parse(path)
+        except xml.etree.ElementTree.ParseError as error:
+            errors.append(f"{rel.as_posix()}: {error}")
     return errors, len(on_disk)
 
 

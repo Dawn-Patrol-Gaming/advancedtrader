@@ -1,14 +1,13 @@
--- The page with your own listings: how they compare to AdvancedTrader's price, and taking them down.
+-- The page with your own listings: how they compare to AdvancedTrader's price, and taking them down. Its layout
+-- is in Listings.xml.
 
 local AT = AdvancedTrader
 local Store = AT.Store
 local Widgets = Store.Widgets
-local COLORS, FONTS = Widgets.COLORS, Widgets.FONTS
+local COLORS = Widgets.COLORS
 
 local Listings = {}
 Store.Listings = Listings
-
-local HEADER_HEIGHT, ROW_HEIGHT, STATUS_HEIGHT = 26, 46, 32
 
 local page
 local sortKey, sortDescending = "time", false
@@ -102,39 +101,17 @@ local function SetSort(key)
     UpdateItems()
 end
 
-function Listings.Create(control, width, height)
+function Listings.SetUp(control)
     page = control
-    local listWidth = width - 16
-    local columns = {
-        { key = "remove", name = "", width = 90 },
-        { key = "deal", name = "Against ours", width = 110, isSortable = true },
-        { key = "price", name = "Price", width = 110, isSortable = true },
-        { key = "unitPrice", name = "Price each", width = 110, isSortable = true },
-        { key = "time", name = "Time left", width = 100, isSortable = true },
-    }
-    local x = listWidth - 8
-    for _, column in ipairs(columns) do
-        x = x - column.width
-        column.x, column.alignment = x, TEXT_ALIGN_RIGHT
-        x = x - 14
-        columns[column.key] = column
-    end
-    local nameWidth = x
-    columns[#columns + 1] = { key = "name", name = "Item", x = ROW_HEIGHT + 4, width = 200, isSortable = true, arrowX = 32 }
-    page.header = Widgets.Header(page, columns, SetSort)
-
-    page.items = Widgets.List(page, {
-        rowHeight = ROW_HEIGHT,
-        Build = function(row)
-            Widgets.BuildItemCell(row, ROW_HEIGHT)
-            Widgets.PlaceItemCell(row, ROW_HEIGHT, nameWidth)
-            for _, key in ipairs({ "deal", "price", "unitPrice", "time" }) do
-                row[key] = Widgets.Label(row, "", key == "price" and FONTS.bold or FONTS.normal,
-                    key == "price" and COLORS.gold or key == "time" and COLORS.dim or COLORS.text, TEXT_ALIGN_RIGHT)
-                Widgets.Place(row[key], columns[key].x, 0, columns[key].width, ROW_HEIGHT)
-            end
-            row.remove = Widgets.Button(row, "Take down", function() Listings.Cancel(row.item) end)
-            Widgets.Place(row.remove, columns.remove.x, 9, columns.remove.width, 28)
+    Widgets.FindParts(page, "Header", "Items", "Empty", "Refresh", "Status")
+    Widgets.SetUpButton(page.refresh, Listings.Fetch)
+    Widgets.SetUpHeader(page.header,
+        { Deal = "deal", Price = "price", UnitPrice = "unitPrice", Time = "time", Name = "name" }, SetSort)
+    Widgets.SetUpList(page.items, {
+        template = "AdvancedTrader_ListingRow", rowHeight = 46,
+        parts = { "Icon", "Stack", "Name", "Note", "Remove", "Deal", "Price", "UnitPrice", "Time" },
+        SetUp = function(row)
+            Widgets.SetUpButton(row.remove, function() Listings.Cancel(row.item) end)
         end,
         Fill = function(row, item)
             Widgets.FillItemCell(row, item, item.state == "canceling" and "Being taken down..." or "")
@@ -147,9 +124,10 @@ function Listings.Create(control, width, height)
             row.remove.SetEnabled(item.state == nil)
             row:SetAlpha(item.state and 0.45 or 1)
         end,
-        OnEnter = function(_, item)
+        OnEnter = function(row, item)
             -- In the empty space after the names: beside the window it would cover the buttons.
-            Widgets.ShowItemTooltip(Store.window, item.link, item.stackCount, nameWidth)
+            Widgets.ShowItemTooltip(Store.window, item.link, item.stackCount,
+                row.time:GetLeft() - Store.window:GetLeft())
             Store.UpdateKeybinds()
         end,
         OnExit = function()
@@ -168,17 +146,6 @@ function Listings.Create(control, width, height)
             ShowMenu(row)
         end,
     })
-
-    page.empty = Widgets.Label(page, "You have nothing listed here", FONTS.title, COLORS.dim, TEXT_ALIGN_CENTER)
-    page.empty:SetHidden(true)
-    page.status = Widgets.Label(page, "", FONTS.normal, COLORS.dim)
-    page.refresh = Widgets.Button(page, "Refresh", Listings.Fetch)
-
-    Widgets.Place(page.header, 0, 0, width, HEADER_HEIGHT)
-    Widgets.Place(page.items, 0, HEADER_HEIGHT, width, height - HEADER_HEIGHT - STATUS_HEIGHT - 8)
-    Widgets.Place(page.empty, 0, HEADER_HEIGHT + 60, width, 40)
-    Widgets.Place(page.status, 4, height - STATUS_HEIGHT, width - 140, STATUS_HEIGHT)
-    Widgets.Place(page.refresh, width - 120, height - STATUS_HEIGHT, 120, STATUS_HEIGHT)
 end
 
 function Listings.Refresh()

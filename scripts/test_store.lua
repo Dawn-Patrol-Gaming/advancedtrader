@@ -387,32 +387,33 @@ Check("  a writ per voucher", Offered(4), "1 1000 ours")
 Check("  and its total", Store.GetTotal(bag[4].link, 1, 1000), 12000)
 
 local page = AdvancedTraderStorePageSell
+local form = page.panel.form
 local function PickRow(name)
     for _, row in ipairs(page.items.rows) do
         if not row.hidden and row.item.name == name then Game.Click(row) return true end
     end
     return false
 end
-Check("sell: one click picks an item", PickRow("Dreugh Wax") and page.quantity.edit:GetText() .. " " .. page.total.edit:GetText(), "20 80000")
-Game.Type(page.quantity, "10")
-Check("  other quantity, other total", page.total.edit:GetText(), "40000")
-Game.Type(page.unitPrice, "4.5k")
-Check("  price each typed as 4.5k", page.total.edit:GetText(), "45000")
-Game.Type(page.total, "33333")
-Check("  total typed: the price each follows", page.unitPrice.edit:GetText(), "3333.3")
-Check("  and the total stays exact", page.total.edit:GetText(), "33333")
-Game.Type(page.quantity, "500")
-Check("  not more than there is", page.quantity.edit:GetText(), "50")
-page.quantitySlider:SetValue(12)
-page.priceSlider:SetValue(1234.4)
-Check("  sliders", page.quantity.edit:GetText() .. " " .. page.unitPrice.edit:GetText() .. " " .. page.total.edit:GetText(), "12 1234 14808")
-Check("  what you get", page.profit:GetText(), "You get 13,623")
-Game.Click(page.ourPrice)
-Check("  AdvancedTrader's price", page.unitPrice.edit:GetText(), "4000")
-Game.Type(page.quantity, "12")
+Check("sell: one click picks an item", PickRow("Dreugh Wax") and form.quantity.edit:GetText() .. " " .. form.total.edit:GetText(), "20 80000")
+Game.Type(form.quantity, "10")
+Check("  other quantity, other total", form.total.edit:GetText(), "40000")
+Game.Type(form.unitPrice, "4.5k")
+Check("  price each typed as 4.5k", form.total.edit:GetText(), "45000")
+Game.Type(form.total, "33333")
+Check("  total typed: the price each follows", form.unitPrice.edit:GetText(), "3333.3")
+Check("  and the total stays exact", form.total.edit:GetText(), "33333")
+Game.Type(form.quantity, "500")
+Check("  not more than there is", form.quantity.edit:GetText(), "50")
+form.quantitySlider:SetValue(12)
+form.priceSlider:SetValue(1234.4)
+Check("  sliders", form.quantity.edit:GetText() .. " " .. form.unitPrice.edit:GetText() .. " " .. form.total.edit:GetText(), "12 1234 14808")
+Check("  what you get", form.profit:GetText(), "You get 13,623")
+Game.Click(form.ourPrice)
+Check("  AdvancedTrader's price", form.unitPrice.edit:GetText(), "4000")
+Game.Type(form.quantity, "12")
 Check("sell: E lists it", Game.Press("UI_SHORTCUT_PRIMARY"))
 Check("  a part is split off first", Game.bags[BAG_BACKPACK][0].count, 38)
-Check("  the next item is picked", page.picked.name:GetText(), "Sealed Woodworking Writ")
+Check("  the next item is picked", form.picked.name:GetText(), "Sealed Woodworking Writ")
 Check("sell: and listed right after", Game.Press("UI_SHORTCUT_PRIMARY") and Store.CountRequests("post"), 2)
 Answer()
 Answer()
@@ -421,17 +422,17 @@ Check("  for the whole price", Game.listings[11][1].price .. " " .. Game.listing
 Check("  said in chat", LastChat():find("Listed", 1, true) ~= nil)
 Check("  price and quantity are remembered", AT.sv.lastPrices["NA Megaserver"]["1"] .. " " .. AT.sv.lastQuantities["NA Megaserver"]["1"], "4000 12")
 Game.Wait(1)
-Check("  and counted", page.counts:GetText(), "2 of 30 listings used")
+Check("  and counted", page.panel.counts:GetText(), "2 of 30 listings used")
 
 Game.Click(page.craftBag)
-Check("craft bag: shown", PickRow("Rosin") and page.quantity.edit:GetText(), "200")
-Game.Type(page.quantity, "30")
-Game.Click(page.list)
+Check("craft bag: shown", PickRow("Rosin") and form.quantity.edit:GetText(), "200")
+Game.Type(form.quantity, "30")
+Game.Click(form.list)
 Answer()
 Check("  goes through the backpack to the store", Game.bags[BAG_VIRTUAL][2].count .. " " .. Game.listings[11][3].count, "870 30")
 Game.bagSize = 0
 Check("craft bag: with a full backpack", PickRow("Rosin"))
-Game.Click(page.list)
+Game.Click(form.list)
 Check("  it says so", LastChat():find("your backpack is full", 1, true) ~= nil)
 Check("  and nothing is left hanging", Store.CountRequests("post"), 0)
 Game.bagSize = nil
@@ -439,11 +440,11 @@ Game.bagSize = nil
 Game.Click(page.backpack)
 PickRow("Dreugh Wax")
 Game.bags[BAG_BACKPACK][0] = { link = Game.Link(3), count = 1 }
-Game.Click(page.list)
+Game.Click(form.list)
 Check("sell: another item in the slot by now isn't listed", LastChat():find("isn't there anymore", 1, true) ~= nil and #Game.listings[11], 3)
 Game.Wait(1)
 PickRow("Odd Thing")
-Game.Click(page.list)
+Game.Click(form.list)
 Answer(TRADING_HOUSE_RESULT_LISTING_LIMIT)
 Check("sell: refused by the store", LastChat():find("Couldn't list", 1, true) ~= nil)
 
@@ -488,6 +489,145 @@ Check("trader: opens at the page for buying", Store.IsPageShown("browse"))
 Game.CloseStore()
 Game.isKiosk = nil
 
+-- The buttons on top, and other addons ------------------------------------------------------------------------
+Open()
+Answer()
+Game.Click(AdvancedTraderStoreTabSell)
+Check("tabs: Sell", Store.IsPageShown("sell"))
+Game.Click(AdvancedTraderStoreTabListings)
+Check("tabs: My listings", Store.IsPageShown("listings"))
+Game.Click(AdvancedTraderStoreTabBrowse)
+Check("tabs: Buy", Store.IsPageShown("browse"))
+Game.CloseStore()
+
+-- The Sell page's icons and groups -----------------------------------------------------------------------
+Stock()
+Game.bags = {
+    [BAG_BACKPACK] = {
+        [0] = { link = Game.Link(1), count = 50 }, [1] = { link = Game.Link(5), count = 1 },
+        [2] = { link = Game.Link(3), count = 1 }, [3] = { link = Game.Link(8), count = 4 },
+        [4] = { link = Game.Link(9), count = 3 }, [5] = { link = Game.Link(6), count = 1 },
+    },
+    [BAG_VIRTUAL] = { [2] = { link = Game.Link(2), count = 900 } },
+}
+AT, Store = Game.Login(saved)
+AT.sv.storeBankerTab = "sell"
+Game.OpenStore()
+Answer()
+page = AdvancedTraderStorePageSell
+local function Rows()
+    local rows = {}
+    for _, row in ipairs(page.items.rows) do
+        if not row.hidden then rows[#rows + 1] = { row.anchors[1][5], row.name:GetText(), row } end
+    end
+    table.sort(rows, function(a, b) return a[1] < b[1] end)
+    return rows
+end
+local function RowNames()
+    local names = {}
+    for i, row in ipairs(Rows()) do names[i] = row[2] end
+    return table.concat(names, ", ")
+end
+local function Icon(rowName, i) return _G["AdvancedTraderStorePageSell" .. rowName .. "Choice" .. i] end
+Check("icons: everything at first", RowNames(),
+    "Dreugh Wax, Crafting Motif 12: Axes, Bow of Testing, Axe of Testing, Recipe: Soup, Odd Thing")
+Check("  nothing to choose below it", page.types.label:GetText() .. tostring(Icon("Types", 1)), "Allnil")
+Game.Click(Icon("Categories", 5))
+Check("icons: a category", RowNames(), "Crafting Motif 12: Axes, Recipe: Soup")
+Check("  its name", page.types.label:GetText(), "Consumables")
+Game.Click(Icon("Types", 3))
+Check("  a type in it", RowNames(), "Recipe: Soup")
+Check("  its name too", page.types.label:GetText():find("Consumables: ", 1, true), 1)
+Game.Type(page.filter, "motif")
+Check("  together with a name", RowNames(), "")
+Check("  says there's nothing", page.none:IsHidden(), false)
+Game.Type(page.filter, "")
+Game.Click(Icon("Categories", 2))
+Check("  another category starts with all of its types", RowNames(), "Bow of Testing, Axe of Testing")
+Check("  with as many icons as it has types", Icon("Types", 6):IsHidden() == false and Icon("Types", 7):IsHidden())
+Game.Click(page.craftBag)
+Check("icons: the craft bag starts with everything", RowNames() .. " " .. page.types.label:GetText(), "Rosin All")
+Game.Click(Icon("Categories", 9))
+Check("  and has its own categories", RowNames() .. " " .. page.types.label:GetText(), "Rosin Style Materials")
+Game.CloseStore()
+
+AutoCategory = Game.MakeAutoCategory({
+    [ITEMTYPE_WEAPON] = { "Gear", 10 }, [ITEMTYPE_RACIAL_STYLE_MOTIF] = { "Books", 90 }, [ITEMTYPE_RECIPE] = { "Books", 90 },
+})
+Game.OpenStore()
+Game.Click(page.backpack)
+Check("groups: AutoCategory's, in its order", RowNames(), "Books (2), Crafting Motif 12: Axes, Recipe: Soup, "
+    .. "Gear (2), Bow of Testing, Axe of Testing, Others (2), Dreugh Wax, Odd Thing")
+local asked = AutoCategory.asked
+Game.Type(page.filter, "testing")
+Check("  with a name", RowNames(), "Gear (2), Bow of Testing, Axe of Testing")
+Check("  without asking again", AutoCategory.asked, asked)
+Game.Type(page.filter, "")
+Game.Click(Rows()[1][3])
+Check("groups: a click closes one", RowNames(), "Books (2), Gear (2), Bow of Testing, Axe of Testing, Others (2), Dreugh Wax, Odd Thing")
+Check("  in AutoCategory too", AutoCategory.IsCategoryCollapsed(1, "Books"))
+Game.Type(page.filter, "motif")
+Check("  but a name is found in it", RowNames(), "Books (1), Crafting Motif 12: Axes")
+Game.Type(page.filter, "")
+Game.Click(Rows()[1][3])
+Check("  and another click opens it", #Rows(), 9)
+Game.Click(Rows()[2][3])
+Check("groups: an item in one is picked", page.panel.form.picked.name:GetText(), "Crafting Motif 12: Axes")
+Game.Click(Rows()[1][3])
+Check("  and stays when its group is closed", page.panel.form.picked.name:GetText(), "Crafting Motif 12: Axes")
+Game.Click(Rows()[1][3])
+Game.Click(Rows()[3][3])
+Game.Press("UI_SHORTCUT_PRIMARY")
+Check("  after the last one of a group comes the next group's first", page.panel.form.picked.name:GetText(), "Bow of Testing")
+Answer()
+AutoCategory.saved.bags[1].isUngroupedHidden = true
+Store.ShowPage("listings")
+Store.ShowPage("sell")
+Check("groups: what's hidden in the bag is hidden here", RowNames():find("Others", 1, true) == nil and #Rows() > 3)
+AutoCategory.Enabled = false
+Store.ShowPage("listings")
+Store.ShowPage("sell")
+Check("groups: none when AutoCategory is off", RowNames():find("(", 1, true) == nil and #Rows() > 3)
+Game.CloseStore()
+AutoCategory = nil
+
+-- The types on the Buy page.
+Open()
+Answer()
+Search({ category = "Jewelry" })
+Check("buy: types as icons", AdvancedTraderStorePageBrowse.types.label:GetText(), "Jewelry")
+Game.Click(AdvancedTraderStorePageBrowseTypesChoice3)
+Check("  a click searches for one", Store.GetLastSearch().subcategory, "EquipType" .. EQUIP_TYPE_RING)
+Check("  and says which", AdvancedTraderStorePageBrowse.types.label:GetText(), "Jewelry: Ring")
+Game.Click(AdvancedTraderStorePageBrowseTypesChoice1)
+Check("  back to all", Store.GetLastSearch().subcategory == nil)
+Search({ category = "AllWeapons" })
+Check("  none in a category without types", AdvancedTraderStorePageBrowseTypesChoice1:IsHidden())
+Game.CloseStore()
+
+-- As CraftStore and EsoTradingHub use the game's own store window, which is never made.
+Stock()
+AT, Store = Game.Login()
+AT.sv.storeBankerTab = "browse"
+TRADING_HOUSE = { initialized = false, RebuildSearchResultsPage = function(self) return #self.searchResultsList end }
+EsoTradingHub = {}
+local hubRead = 0
+EVENT_MANAGER:RegisterForEvent("CSEE", EVENT_TRADING_HOUSE_RESPONSE_RECEIVED, function()
+    return TRADING_HOUSE.searchResultsList.dataTypes
+end)
+EVENT_MANAGER:RegisterForEvent("EsoTradingHub", EVENT_TRADING_HOUSE_RESPONSE_RECEIVED, function()
+    TRADING_HOUSE:RebuildSearchResultsPage()
+    TRADING_HOUSE.pageNumberLabel:SetText(1)
+    TRADING_HOUSE.menuBar:SetHidden(true)
+    hubRead = hubRead + 1
+end)
+Game.OpenStore()
+Answer()
+Check("other addons: no error, and EsoTradingHub reads the results", hubRead, 1)
+Check("  and so do we", #Store.GetResults(11, Store.GetLastSearch()).items, 9)
+Game.CloseStore()
+TRADING_HOUSE, EsoTradingHub = nil, nil
+
 -- Every page fits in the window ---------------------------------------------------------------------------
 local function Outside()
     local bad = {}
@@ -496,7 +636,7 @@ local function Outside()
         if control ~= Store.window and #control.anchors > 0 and control.controlType ~= CT_TEXTURE then
             local l, t, r, b = control:GetRect()
             if l < left - 1 or t < top - 1 or r > right + 1 or b > bottom + 1 or r < l or b < t then
-                bad[#bad + 1] = string.format("%s (%d %d %d %d)", control.defaultText or control.text or control.name, l, t, r, b)
+                bad[#bad + 1] = string.format("%s (%d %d %d %d)", control.controlName, l, t, r, b)
             end
         end
     end
@@ -514,6 +654,27 @@ for _, size in ipairs({ { 1920, 1080 }, { 1280, 800 }, { 2560, 1440 } }) do
     Search({ category = "AllWeapons", sort = "price" })
     Check(string.format("size %dx%d: everything is inside the window", size[1], size[2]), Outside(), "")
 end
+
+-- The layout in the XML files -----------------------------------------------------------------------------
+local known, unknown = { ["00000000"] = true }, {}
+for _, hex in pairs(Store.Widgets.HEX_COLORS) do known[hex] = true end
+for hex in pairs(Game.xmlColors) do
+    if not known[hex] then unknown[#unknown + 1] = hex end
+end
+Check("xml: every color is one of Widgets.lua's", table.concat(unknown, ", "), "")
+
+local used, unused = {}, {}
+for _, path in ipairs({ "Templates.xml", "Browse.xml", "Sell.xml", "Listings.xml", "Window.xml", "Widgets.lua", "Browse.lua",
+    "Sell.lua", "Listings.lua", "Window.lua" }) do
+    local file = io.open("store/" .. path, "rb")
+    local text = file:read("*a"):gsub('<%u%a+ name="AdvancedTrader_%w+"', "")
+    file:close()
+    for name in text:gmatch("[=( ]\"(AdvancedTrader_%w+)\"") do used[name] = true end
+end
+for name in pairs(Game.templates) do
+    if not used[name] then unused[#unused + 1] = name end
+end
+Check("xml: no template that isn't used", table.concat(unused, ", "), "")
 
 print(failures == 0 and "All passed" or failures .. " FAILED")
 os.exit(failures == 0 and 0 or 1)

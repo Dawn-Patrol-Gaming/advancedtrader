@@ -1,0 +1,153 @@
+<!-- What the store window's pages are made of. The XML files hold the layout; Widgets.lua and the page's own
+     Lua file make it work. Colors that change while the window is used are in Widgets.lua as well, and a color
+     used here has to be one of those (test_store.lua checks that).
+
+     Everything is virtual, so nothing is made before a store is opened. -->
+<GuiXml>
+    <Font name="AdvancedTraderFont" font="$(MEDIUM_FONT)|16|soft-shadow-thin"/>
+    <Font name="AdvancedTraderFontSmall" font="$(MEDIUM_FONT)|14|soft-shadow-thin"/>
+    <Font name="AdvancedTraderFontBold" font="$(BOLD_FONT)|16|soft-shadow-thin"/>
+    <Font name="AdvancedTraderFontTitle" font="$(BOLD_FONT)|20|soft-shadow-thin"/>
+
+    <Controls>
+        <!-- Texts -->
+        <Label name="AdvancedTrader_Text" font="AdvancedTraderFont" color="E0DED1" verticalAlignment="CENTER" wrapMode="ELLIPSIS" maxLineCount="1" virtual="true"/>
+        <Label name="AdvancedTrader_DimText" inherits="AdvancedTrader_Text" color="949694" virtual="true"/>
+        <Label name="AdvancedTrader_SmallText" inherits="AdvancedTrader_DimText" font="AdvancedTraderFontSmall" virtual="true"/>
+        <Label name="AdvancedTrader_BoldText" inherits="AdvancedTrader_Text" font="AdvancedTraderFontBold" virtual="true"/>
+        <!-- In the middle of an empty list. -->
+        <Label name="AdvancedTrader_EmptyText" inherits="AdvancedTrader_DimText" font="AdvancedTraderFontTitle" horizontalAlignment="CENTER" virtual="true">
+            <Dimensions y="40"/>
+        </Label>
+
+        <Backdrop name="AdvancedTrader_Panel" centerColor="F216171B" edgeColor="3D424D" virtual="true">
+            <Edge edgeSize="1"/>
+        </Backdrop>
+
+        <!-- Buttons. For a text, put a Label "$(parent)Label" in it that inherits AdvancedTrader_ButtonText.
+             NOTE: what takes the mouse can't be a Backdrop itself. Those are in the background layer, below the
+             window, which then gets the clicks. -->
+        <Control name="AdvancedTrader_Button" mouseEnabled="true" virtual="true">
+            <Dimensions y="30"/>
+            <Controls>
+                <Backdrop name="$(parent)Background" centerColor="21252B" edgeColor="3D424D">
+                    <Edge edgeSize="1"/>
+                    <AnchorFill/>
+                </Backdrop>
+            </Controls>
+        </Control>
+        <Label name="AdvancedTrader_ButtonText" inherits="AdvancedTrader_Text" horizontalAlignment="CENTER" virtual="true">
+            <Anchor point="TOPLEFT" offsetX="4"/>
+            <Anchor point="BOTTOMRIGHT" offsetX="-4"/>
+        </Label>
+
+        <!-- A row of icons to choose one of, as above the game's inventory (Widgets.SetUpIconRow makes the buttons).
+             They're on the right, and left of them is what's chosen. -->
+        <Control name="AdvancedTrader_IconButton" inherits="AdvancedTrader_Button" virtual="true">
+            <Dimensions x="32" y="32"/>
+            <Controls>
+                <Texture name="$(parent)Icon">
+                    <Dimensions x="32" y="32"/>
+                    <Anchor point="CENTER"/>
+                </Texture>
+            </Controls>
+        </Control>
+        <Control name="AdvancedTrader_IconRow" virtual="true">
+            <Dimensions y="32"/>
+            <Controls>
+                <Label name="$(parent)Label" inherits="AdvancedTrader_BoldText">
+                    <Dimensions y="32"/>
+                    <Anchor point="LEFT" offsetX="6"/>
+                </Label>
+            </Controls>
+        </Control>
+
+        <!-- A text field. Put an EditBox "$(parent)Edit" in it that inherits AdvancedTrader_Edit. -->
+        <Control name="AdvancedTrader_Field" mouseEnabled="true" virtual="true">
+            <Controls>
+                <Backdrop name="$(parent)Background" centerColor="050506" edgeColor="3D424D">
+                    <Edge edgeSize="1"/>
+                    <AnchorFill/>
+                </Backdrop>
+            </Controls>
+        </Control>
+        <EditBox name="AdvancedTrader_Edit" inherits="ZO_DefaultEdit" font="AdvancedTraderFont" maxInputCharacters="100" virtual="true">
+            <Anchor point="TOPLEFT" offsetX="7" offsetY="3"/>
+            <Anchor point="BOTTOMRIGHT" offsetX="-7" offsetY="-3"/>
+        </EditBox>
+
+        <!-- Column headings. The arrow shows which way it's sorted. -->
+        <Label name="AdvancedTrader_Column" inherits="AdvancedTrader_SmallText" virtual="true">
+            <Dimensions y="24"/>
+        </Label>
+        <Label name="AdvancedTrader_SortColumn" inherits="AdvancedTrader_Column" horizontalAlignment="RIGHT" mouseEnabled="true" virtual="true">
+            <Controls>
+                <Texture name="$(parent)Arrow" hidden="true">
+                    <Dimensions x="16" y="16"/>
+                    <Anchor point="LEFT" relativePoint="RIGHT" offsetX="-1"/>
+                </Texture>
+            </Controls>
+        </Label>
+        <Label name="AdvancedTrader_SortNameColumn" inherits="AdvancedTrader_Column" mouseEnabled="true" virtual="true">
+            <Dimensions x="200"/>
+            <Controls>
+                <Texture name="$(parent)Arrow" hidden="true">
+                    <Dimensions x="16" y="16"/>
+                    <Anchor point="LEFT" offsetX="32"/>
+                </Texture>
+            </Controls>
+        </Label>
+
+        <!-- Rows of the lists. -->
+        <Control name="AdvancedTrader_Row" mouseEnabled="true" virtual="true">
+            <Controls>
+                <Backdrop name="$(parent)Background" centerColor="06FFFFFF" edgeColor="00000000">
+                    <Edge edgeSize="1"/>
+                    <Anchor point="TOPLEFT" offsetY="1"/>
+                    <Anchor point="BOTTOMRIGHT" offsetX="-2" offsetY="-1"/>
+                </Backdrop>
+            </Controls>
+        </Control>
+        <!-- The heading of a group in a list. Its mark is a plus or a minus, for opening and closing it. -->
+        <Control name="AdvancedTrader_HeadingRow" inherits="AdvancedTrader_Row" virtual="true">
+            <Dimensions y="30"/>
+            <Controls>
+                <Texture name="$(parent)Mark">
+                    <Dimensions x="20" y="20"/>
+                    <Anchor point="LEFT" offsetX="14"/>
+                </Texture>
+                <Label name="$(parent)Name" inherits="AdvancedTrader_BoldText">
+                    <Anchor point="TOPLEFT" offsetX="50"/>
+                    <Anchor point="BOTTOMRIGHT" offsetX="-16"/>
+                </Label>
+            </Controls>
+        </Control>
+        <Label name="AdvancedTrader_StackCount" inherits="AdvancedTrader_Text" font="AdvancedTraderFontSmall" horizontalAlignment="RIGHT" virtual="true"/>
+        <!-- An item: its icon with the size of the stack on it. The page adds the columns, and between those and
+             the icon the name ("$(parent)Name") and a line below it ("$(parent)Note"). -->
+        <Control name="AdvancedTrader_ItemRow" inherits="AdvancedTrader_Row" virtual="true">
+            <Dimensions y="46"/>
+            <Controls>
+                <Texture name="$(parent)Icon">
+                    <Dimensions x="36" y="36"/>
+                    <Anchor point="LEFT" offsetX="6"/>
+                </Texture>
+                <Label name="$(parent)Stack" inherits="AdvancedTrader_StackCount">
+                    <Anchor point="BOTTOMRIGHT" relativeTo="$(parent)Icon" relativePoint="BOTTOMRIGHT" offsetX="2" offsetY="3"/>
+                </Label>
+            </Controls>
+        </Control>
+        <!-- Widgets.FillItemCell makes it 40 high when there's no line below it, which puts it in the middle. -->
+        <Label name="AdvancedTrader_ItemName" inherits="AdvancedTrader_BoldText" virtual="true">
+            <Dimensions y="20"/>
+        </Label>
+        <Label name="AdvancedTrader_ItemNote" inherits="AdvancedTrader_SmallText" virtual="true">
+            <Dimensions y="18"/>
+        </Label>
+        <Label name="AdvancedTrader_Cell" inherits="AdvancedTrader_Text" horizontalAlignment="RIGHT" virtual="true">
+            <Dimensions y="46"/>
+        </Label>
+        <Label name="AdvancedTrader_PriceCell" inherits="AdvancedTrader_Cell" font="AdvancedTraderFontBold" color="EDC959" virtual="true"/>
+        <Label name="AdvancedTrader_DimCell" inherits="AdvancedTrader_Cell" color="949694" virtual="true"/>
+    </Controls>
+</GuiXml>

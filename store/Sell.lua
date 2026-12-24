@@ -1,4 +1,4 @@
--- The page for listing items: what you can sell on the left, the listing being made on the right.
+-- The page for listing items. Its layout is in Sell.xml.
 --
 -- One click picks an item, with your last price filled in or, if you never listed it, AdvancedTrader's.
 -- After listing it the next item is picked, so a bag can be worked through with the List key.
@@ -6,20 +6,19 @@
 local AT = AdvancedTrader
 local Store = AT.Store
 local Widgets = Store.Widgets
-local COLORS, FONTS = Widgets.COLORS, Widgets.FONTS
+local COLORS = Widgets.COLORS
 
 local Sell = {}
 Store.Sell = Sell
 
 local REFRESH_TIMER = AT.name .. "StoreBag"
-local RIGHT_WIDTH, GAP = 380, 10
-local TOP_HEIGHT, HEADER_HEIGHT, ROW_HEIGHT = 34, 26, 46
 
-local page
+local page, form
 local bagId = BAG_BACKPACK
 local filterText = ""
+local category, itemType = ITEM_TYPE_DISPLAY_CATEGORY_ALL, nil -- what the icons are set to, see Groups.lua
 local sortKey, sortDescending = "total", true
-local items = {}
+local items = {} -- as shown, so without what's in collapsed groups
 local listing = {} -- [item id] = true while it's being listed
 
 -- The listing being made: item, quantity, unitPrice (not rounded, so that a total typed in stays exact).
@@ -36,40 +35,40 @@ local PRICE_NOTES = {
 -- The number of items a stack counts for and what one costs is shown in three ways that follow each other:
 -- price each, total and the sliders. source: the one being changed by hand.
 local function UpdateForm(source)
-    page.form:SetHidden(offer == nil)
-    page.hint:SetHidden(offer ~= nil)
+    form:SetHidden(offer == nil)
+    page.panel.hint:SetHidden(offer ~= nil)
     if not offer then return end
     local item, units = offer.item, GetUnits()
     local total = Store.GetTotal(item.link, offer.quantity, offer.unitPrice)
-    page.quantity.SetValue(tostring(offer.quantity), source ~= "quantity")
-    page.unitPrice.SetValue(Widgets.NumberText(offer.unitPrice), source ~= "unitPrice")
-    page.total.SetValue(tostring(total), source ~= "total")
+    form.quantity.SetValue(tostring(offer.quantity), source ~= "quantity")
+    form.unitPrice.SetValue(Widgets.NumberText(offer.unitPrice), source ~= "unitPrice")
+    form.total.SetValue(tostring(total), source ~= "total")
     if source ~= "quantitySlider" then
-        page.quantitySlider.SetRange(1, math.max(item.maxQuantity, 2), 1, offer.quantity)
-        page.quantitySlider:SetEnabled(item.maxQuantity > 1)
+        form.quantitySlider.SetRange(1, math.max(item.maxQuantity, 2), 1, offer.quantity)
+        form.quantitySlider:SetEnabled(item.maxQuantity > 1)
     end
     if source ~= "priceSlider" then
         local top = math.max(offer.unitPrice * 2, (item.unitPrice or 0) * 2, 10)
-        page.priceSlider.SetRange(0, top, top > 200 and 1 or 0.01, offer.unitPrice)
+        form.priceSlider.SetRange(0, top, top > 200 and 1 or 0.01, offer.unitPrice)
     end
 
     local fee, cut, profit = GetTradingHousePostPriceInfo(total)
-    page.fees:SetText(string.format("Listing fee %s\nStore's cut %s", AT.FormatGold(fee), AT.FormatGold(cut)))
-    page.profit:SetText("You get " .. AT.FormatGold(profit))
+    form.fees:SetText(string.format("Listing fee %s\nStore's cut %s", AT.FormatGold(fee), AT.FormatGold(cut)))
+    form.profit:SetText("You get " .. AT.FormatGold(profit))
 
     local last, ours = Store.GetLastPrice(item.link), item.unitPrice
-    page.lastPrice.SetEnabled(last ~= nil)
-    page.lastPrice.label:SetText(last and "Last: " .. Widgets.FormatUnitPrice(last) or "Never listed")
-    page.ourPrice.SetEnabled(ours ~= nil)
-    page.ourPrice.label:SetText(ours and "Suggested: " .. Widgets.FormatUnitPrice(ours) or "No price known")
+    form.lastPrice.SetEnabled(last ~= nil)
+    form.lastPrice.label:SetText(last and "Last: " .. Widgets.FormatUnitPrice(last) or "Never listed")
+    form.ourPrice.SetEnabled(ours ~= nil)
+    form.ourPrice.label:SetText(ours and "Suggested: " .. Widgets.FormatUnitPrice(ours) or "No price known")
     local note = offer.from == "ours" and AT.DescribePrice(item.link) or PRICE_NOTES[offer.from]
-    page.priceNote:SetText(note and note:gsub("^%l", string.upper) or "")
+    form.priceNote:SetText(note and note:gsub("^%l", string.upper) or "")
 
     local difference = ours and ours > 0 and zo_round((offer.unitPrice / ours - 1) * 100)
-    page.compare:SetText(not difference and "" or difference == 0 and "At AdvancedTrader's price"
+    form.compare:SetText(not difference and "" or difference == 0 and "At AdvancedTrader's price"
         or string.format("%d%% %s AdvancedTrader's price", math.abs(difference), difference > 0 and "above" or "below"))
-    page.compare:SetColor(unpack(difference and math.abs(difference) >= 50 and COLORS.warning or COLORS.dim))
-    page.eachCaption:SetText(units ~= offer.quantity and "Price per voucher" or "Price each")
+    form.compare:SetColor(unpack(difference and math.abs(difference) >= 50 and COLORS.warning or COLORS.dim))
+    form.eachCaption:SetText(units ~= offer.quantity and "Price per voucher" or "Price each")
 end
 
 local function SetQuantity(quantity, source)
@@ -102,10 +101,10 @@ end
 
 local function UpdateStatus()
     local count, max = Store.GetListingCounts(Store.guildId)
-    page.counts:SetText(count and string.format("%d of %d listings used", count, max) or "")
+    page.panel.counts:SetText(count and string.format("%d of %d listings used", count, max) or "")
     local canList, reason = CanList()
-    page.list.SetEnabled(canList)
-    page.problem:SetText(reason or "")
+    form.list.SetEnabled(canList)
+    form.problem:SetText(reason or "")
     Store.UpdateKeybinds()
 end
 
@@ -113,9 +112,8 @@ local function Pick(item)
     if item then
         local quantity, unitPrice, from = Store.GetStartingOffer(item)
         offer = { item = item, quantity = quantity, unitPrice = unitPrice, from = from }
-        Widgets.FillItemCell(page.picked, item,
+        Widgets.FillItemCell(form.picked, item,
             string.format("%s in your %s", ZO_CommaDelimitNumber(item.stackCount), bagId == BAG_VIRTUAL and "craft bag" or "backpack"))
-        page.picked.icon:SetHidden(false)
     else
         offer = nil
     end
@@ -131,9 +129,9 @@ local SORT_VALUES = {
     total = function(item) return item.total or 0 end,
 }
 
-local function SortItems()
+local function SortItems(found)
     local GetValue = SORT_VALUES[sortKey]
-    table.sort(items, function(a, b)
+    table.sort(found, function(a, b)
         local valueA, valueB = GetValue(a), GetValue(b)
         if valueA ~= valueB then
             if sortDescending then return valueA > valueB end
@@ -145,14 +143,16 @@ end
 
 local function UpdateItems(stayThere)
     EVENT_MANAGER:UnregisterForUpdate(REFRESH_TIMER)
-    items = Store.GetSellItems(bagId, filterText)
-    SortItems()
+    local found = Store.GetSellItems(bagId, filterText, category, itemType)
+    SortItems(found)
     page.header.SetSort(sortKey, sortDescending)
-    page.items.Show(items, stayThere)
-    page.none:SetHidden(#items > 0)
+    local rows
+    rows, items = Store.GroupItems(found, filterText ~= "")
+    page.items.Show(rows, stayThere)
+    page.none:SetHidden(#rows > 0)
     -- Keep what's being worked on, unless it's gone or not all of it is left.
     if offer then
-        for _, item in ipairs(items) do
+        for _, item in ipairs(found) do
             if item.id == offer.item.id and item.link == offer.item.link then
                 offer.item = item
                 SetQuantity(offer.quantity)
@@ -192,10 +192,27 @@ function Sell.CanList()
     return (CanList())
 end
 
+-- Shows the types in the chosen category; all of them are wanted at first.
+local function SetCategory(newCategory, categoryName)
+    category = newCategory
+    local types = Store.GetItemTypes(category)
+    itemType = types[1].value
+    page.types.SetChoices(types, itemType, categoryName)
+end
+
+-- The two bags have categories of their own, so this starts with everything.
 local function SetBag(newBag)
     bagId = newBag
     page.backpack.SetOn(bagId == BAG_BACKPACK)
     page.craftBag.SetOn(bagId == BAG_VIRTUAL)
+    local categories = Store.GetItemCategories(bagId)
+    page.categories:SetWidth(#categories * Widgets.ICON_STEP)
+    page.categories.SetChoices(categories, categories[1].value)
+    SetCategory(categories[1].value, categories[1].name)
+end
+
+local function ShowBag(newBag)
+    SetBag(newBag)
     Pick(nil)
     UpdateItems()
 end
@@ -209,47 +226,28 @@ local function SetSort(key)
     UpdateItems()
 end
 
--- Building -----------------------------------------------------------------------------------------
+-- Setting it up -------------------------------------------------------------------------------------
 
-local function BuildList(width, height)
-    page.backpack = Widgets.Button(page, "Backpack", function() SetBag(BAG_BACKPACK) end)
-    page.craftBag = Widgets.Button(page, "Craft bag", function() SetBag(BAG_VIRTUAL) end)
-    page.filter = Widgets.Edit(page, "Part of the name", function(text)
+local function SetUpItems()
+    Widgets.SetUpButton(page.backpack, function() ShowBag(BAG_BACKPACK) end)
+    Widgets.SetUpButton(page.craftBag, function() ShowBag(BAG_VIRTUAL) end)
+    Widgets.SetUpIconRow(page.categories, function(value, name)
+        SetCategory(value, name)
+        UpdateItems()
+    end)
+    Widgets.SetUpIconRow(page.types, function(value)
+        itemType = value
+        UpdateItems()
+    end)
+    Widgets.SetUpField(page.filter, function(text)
         filterText = text
         UpdateItems()
     end)
-    Widgets.Place(page.backpack, 0, 0, 120, 30)
-    Widgets.Place(page.craftBag, 126, 0, 120, 30)
-    Widgets.Place(page.filter, width - 260, 0, 260, 30)
-
-    local listWidth = width - 16
-    local columns = {
-        { key = "total", name = "Stack value", width = 110 },
-        { key = "stackCount", name = "Quantity", width = 80 },
-        { key = "unitPrice", name = "Price each", width = 100 },
-    }
-    local x = listWidth - 16
-    for _, column in ipairs(columns) do
-        x = x - column.width
-        column.x, column.alignment, column.isSortable = x, TEXT_ALIGN_RIGHT, true
-        x = x - 12
-        columns[column.key] = column
-    end
-    local nameWidth = x
-    columns[#columns + 1] = { key = "name", name = "Item", x = ROW_HEIGHT + 4, width = 200, isSortable = true, arrowX = 32 }
-    page.header = Widgets.Header(page, columns, SetSort)
-
-    page.items = Widgets.List(page, {
-        rowHeight = ROW_HEIGHT,
-        Build = function(row)
-            Widgets.BuildItemCell(row, ROW_HEIGHT)
-            Widgets.PlaceItemCell(row, ROW_HEIGHT, nameWidth)
-            for _, key in ipairs({ "total", "stackCount", "unitPrice" }) do
-                row[key] = Widgets.Label(row, "", key == "total" and FONTS.bold or FONTS.normal,
-                    key == "total" and COLORS.gold or COLORS.text, TEXT_ALIGN_RIGHT)
-                Widgets.Place(row[key], columns[key].x, 0, columns[key].width, ROW_HEIGHT)
-            end
-        end,
+    Widgets.SetUpHeader(page.header, { Total = "total", StackCount = "stackCount", UnitPrice = "unitPrice", Name = "name" },
+        SetSort)
+    Widgets.SetUpList(page.items, {
+        template = "AdvancedTrader_SellRow", rowHeight = 46,
+        parts = { "Icon", "Stack", "Name", "Note", "Total", "StackCount", "UnitPrice" },
         Fill = function(row, item)
             local last = Store.GetLastPrice(item.link)
             Widgets.FillItemCell(row, item, listing[item.id] and "Being listed..."
@@ -275,110 +273,76 @@ local function BuildList(width, height)
             AddMenuItem("Link in chat", function() Widgets.LinkInChat(item.link) end)
             ShowMenu(row)
         end,
+        heading = {
+            template = "AdvancedTrader_HeadingRow", rowHeight = 30, parts = { "Mark", "Name" },
+            Fill = function(row, heading)
+                row.name:SetText(string.format("%s (%d)", heading.name, heading.count))
+                row.mark:SetHidden(not heading.canCollapse)
+                row.mark:SetTexture(heading.isCollapsed and "EsoUI/Art/Buttons/plus_up.dds" or "EsoUI/Art/Buttons/minus_up.dds")
+            end,
+            OnClick = function(heading)
+                Store.ToggleItemGroup(heading)
+                UpdateItems(true)
+            end,
+        },
     })
-    page.none = Widgets.Label(page, "Nothing to sell here", FONTS.title, COLORS.dim, TEXT_ALIGN_CENTER)
-    Widgets.Place(page.header, 0, TOP_HEIGHT, width, HEADER_HEIGHT)
-    Widgets.Place(page.items, 0, TOP_HEIGHT + HEADER_HEIGHT, width, height - TOP_HEIGHT - HEADER_HEIGHT)
-    Widgets.Place(page.none, 0, TOP_HEIGHT + HEADER_HEIGHT + 60, width, 40)
 end
 
-local function BuildForm(panel, width, height)
-    local form = WINDOW_MANAGER:CreateControl(nil, panel, CT_CONTROL)
-    page.form = form
-    form:SetAnchorFill(panel)
-    local inner = width - 32
+local function SetUpForm()
+    Widgets.FindParts(form, "Picked", "QuantitySlider", "Quantity", "EachCaption", "PriceSlider", "UnitPrice", "LastPrice",
+        "OurPrice", "PriceNote", "Total", "Compare", "Fees", "Profit", "List", "Problem")
+    Widgets.FindParts(form.picked, "Icon", "Stack", "Name", "Note")
 
-    page.picked = WINDOW_MANAGER:CreateControl(nil, form, CT_CONTROL)
-    Widgets.Place(page.picked, 10, 14, inner + 6, 54)
-    Widgets.BuildItemCell(page.picked, 54)
-    Widgets.PlaceItemCell(page.picked, 54, inner)
-
-    local function Caption(text, y)
-        local label = Widgets.Label(form, text, FONTS.small, COLORS.dim)
-        Widgets.Place(label, 16, y, 200, 18)
-        return label
-    end
-    local function Field(y, OnChange, isWhole)
-        local field = Widgets.Edit(form, "", function(text)
+    local function SetUpNumber(field, OnChange, isWhole)
+        Widgets.SetUpField(field, function(text)
             local number = Widgets.ParseNumber(text)
             if number and isWhole then number = zo_round(number) end
             OnChange(number)
         end)
-        Widgets.Place(field, width - 136, y, 120, 30)
-        field.edit:SetSelectAllOnFocus(true)
         field.OnLeave = function() UpdateForm() end -- shows what was made of it, say 50 for 500 when there are 50
-        return field
     end
-
-    Caption("Quantity", 84)
-    page.quantitySlider = Widgets.Slider(form, function(value) SetQuantity(value, "quantitySlider") end)
-    Widgets.Place(page.quantitySlider, 16, 110, inner - 136, 16)
-    page.quantity = Field(103, function(number) SetQuantity(number, "quantity") end, true)
-
-    page.eachCaption = Caption("Price each", 146)
-    page.priceSlider = Widgets.Slider(form, function(value)
+    SetUpNumber(form.quantity, function(number) SetQuantity(number, "quantity") end, true)
+    SetUpNumber(form.unitPrice, function(number) SetUnitPrice(number, "unitPrice") end)
+    SetUpNumber(form.total, SetTotal, true)
+    Widgets.SetUpSlider(form.quantitySlider, function(value) SetQuantity(value, "quantitySlider") end)
+    Widgets.SetUpSlider(form.priceSlider, function(value)
         SetUnitPrice(value >= 100 and zo_round(value) or AT.RoundPrice(value), "priceSlider")
     end)
-    Widgets.Place(page.priceSlider, 16, 172, inner - 136, 16)
-    page.unitPrice = Field(165, function(number) SetUnitPrice(number, "unitPrice") end)
 
-    local half = (inner - 8) / 2
-    page.lastPrice = Widgets.Button(form, "", function() SetUnitPrice(Store.GetLastPrice(offer.item.link), nil, "last") end)
-    Widgets.Place(page.lastPrice, 16, 206, half, 30)
-    Widgets.AddTooltip(page.lastPrice, "Use the price you last asked")
-    page.ourPrice = Widgets.Button(form, "", function() SetUnitPrice(offer.item.unitPrice, nil, "ours") end)
-    Widgets.Place(page.ourPrice, 24 + half, 206, half, 30)
-    Widgets.AddTooltip(page.ourPrice, function()
+    Widgets.SetUpButton(form.lastPrice, function() SetUnitPrice(Store.GetLastPrice(offer.item.link), nil, "last") end)
+    Widgets.AddTooltip(form.lastPrice, "Use the price you last asked")
+    Widgets.SetUpButton(form.ourPrice, function() SetUnitPrice(offer.item.unitPrice, nil, "ours") end)
+    Widgets.AddTooltip(form.ourPrice, function()
         local basis = offer and AT.DescribePrice(offer.item.link)
         return basis and "Use AdvancedTrader's price: " .. basis or nil
     end)
-    page.priceNote = Widgets.Label(form, "", FONTS.small, COLORS.dim)
-    Widgets.Place(page.priceNote, 16, 240, inner, 18)
-
-    local line = Widgets.Panel(form, COLORS.line)
-    Widgets.Place(line, 16, 268, inner, 1)
-
-    Caption("Total", 280)
-    page.total = Field(278, SetTotal, true)
-    page.compare = Widgets.Label(form, "", FONTS.small, COLORS.dim)
-    Widgets.Place(page.compare, 16, 314, inner, 18)
-    page.fees = Widgets.Label(form, "", FONTS.small, COLORS.dim)
-    page.fees:SetMaxLineCount(2)
-    Widgets.Place(page.fees, 16, 338, inner, 40)
-    page.profit = Widgets.Label(form, "", FONTS.title, COLORS.gold)
-    Widgets.Place(page.profit, 16, 384, inner, 28)
-
-    page.list = Widgets.Button(form, "List it", Sell.List)
-    Widgets.Place(page.list, 16, 424, inner, 40)
-    page.problem = Widgets.Label(form, "", FONTS.small, COLORS.warning)
-    Widgets.Place(page.problem, 16, 468, inner, 18)
-
-    page.hint = Widgets.Label(panel, "Click an item to list it", FONTS.title, COLORS.dim, TEXT_ALIGN_CENTER)
-    Widgets.Place(page.hint, 0, 180, width, 40)
-    page.counts = Widgets.Label(panel, "", FONTS.normal, COLORS.dim)
-    Widgets.Place(page.counts, 16, height - 36, inner, 28)
+    Widgets.SetUpButton(form.list, Sell.List)
 end
 
-function Sell.Create(control, width, height)
+function Sell.SetUp(control)
     page = control
-    BuildList(width - RIGHT_WIDTH - GAP, height)
-    local panel = Widgets.Panel(page, COLORS.panel, true)
-    Widgets.Place(panel, width - RIGHT_WIDTH, 0, RIGHT_WIDTH, height)
-    BuildForm(panel, RIGHT_WIDTH, height)
+    Widgets.FindParts(page, "Panel", "Backpack", "CraftBag", "Categories", "Types", "Filter", "Header", "Items", "None")
+    Widgets.FindParts(page.panel, "Form", "Hint", "Counts")
+    form = page.panel.form
+    SetUpItems()
+    SetUpForm()
+    SetBag(BAG_BACKPACK)
 
     -- Something came into the bag, was sold or moved while the page is open. In bursts, so with a pause.
     EVENT_MANAGER:RegisterForEvent(REFRESH_TIMER, EVENT_INVENTORY_SINGLE_SLOT_UPDATE, function()
         if not Store.IsPageShown("sell") then return end
         EVENT_MANAGER:UnregisterForUpdate(REFRESH_TIMER)
-        EVENT_MANAGER:RegisterForUpdate(REFRESH_TIMER, 300, function() UpdateItems(true) end)
+        EVENT_MANAGER:RegisterForUpdate(REFRESH_TIMER, 300, function()
+            Store.ForgetItemGroups()
+            UpdateItems(true)
+        end)
     end)
 end
 
 function Sell.Refresh()
     page.craftBag:SetHidden(not HasCraftBagAccess())
-    if bagId == BAG_VIRTUAL and not HasCraftBagAccess() then bagId = BAG_BACKPACK end
-    page.backpack.SetOn(bagId == BAG_BACKPACK)
-    page.craftBag.SetOn(bagId == BAG_VIRTUAL)
+    if bagId == BAG_VIRTUAL and not HasCraftBagAccess() then SetBag(BAG_BACKPACK) end
+    Store.ForgetItemGroups()
     UpdateItems(true)
     -- This also tells how many listings are used, which the game only knows for the store it's in.
     if Store.IsReady() and Store.CanSell() and not Store.GetListings(Store.guildId) then

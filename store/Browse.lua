@@ -1,10 +1,9 @@
--- The page for searching and buying: categories on top, filters on the left, results in the middle, saved
--- searches and the history on the right.
+-- The page for searching and buying. Its layout is in Browse.xml.
 
 local AT = AdvancedTrader
 local Store = AT.Store
 local Widgets = Store.Widgets
-local COLORS, FONTS = Widgets.COLORS, Widgets.FONTS
+local COLORS = Widgets.COLORS
 
 local Browse = {}
 Store.Browse = Browse
@@ -12,10 +11,6 @@ Store.Browse = Browse
 local SEARCH_TIMER = AT.name .. "StoreSearch"
 local FILTER_DELAY_MS = 600 -- after a click, and after the last key while typing
 local TEXT_DELAY_MS = 1000
-
-local CATEGORY_HEIGHT = 54
-local LEFT_WIDTH, RIGHT_WIDTH, GAP = 268, 236, 10
-local HEADER_HEIGHT, STATUS_HEIGHT, ROW_HEIGHT = 26, 32, 46
 
 -- When what's filtered here leaves few results, the next pages are fetched without asking.
 local ENOUGH_RESULTS, MAX_EXTRA_PAGES = 8, 5
@@ -171,96 +166,73 @@ local function FindGroup(categoryKey)
     return nil
 end
 
-local function BuildCategories()
+local function SetUpCategories()
     local groups = Store.GetCategoryGroups()
     page.groups = {}
     for i, group in ipairs(groups) do
-        page.groups[i] = Widgets.Button(page, group.name, function() SetCategory(group.categories[1]:GetKey()) end,
-            group.icons.up, 38)
-        page.groups[i].group = group
+        local button = CreateControlFromVirtual("$(parent)Group", page, "AdvancedTrader_CategoryButton", i)
+        Widgets.SetUpButton(button, function() SetCategory(group.categories[1]:GetKey()) end)
+        button.label:SetText(group.name)
+        button.icon:SetTexture(group.icons.up)
+        button.group = group
+        page.groups[i] = button
     end
 end
 
--- A caption with its control below; they're stacked by LayoutFilters, leaving out what doesn't apply.
-local filters = {}
+local FILTERS = { "Text", "Category", "Trait", "Enchantment", "Level", "Quality", "Price", "UnitPrice", "Deal",
+    "Unknown" }
+local FILTER_HEIGHT = 46 -- as in Browse.xml
+local filters = {} -- in this order, and by name: filters.unitPrice.field is what's below the caption
 
-local function AddFilter(name, caption, control, height)
-    local filter = {
-        name = name, control = control, height = height or 28, isShown = true,
-        caption = Widgets.Label(page.left, caption, FONTS.small, COLORS.dim),
-    }
-    filters[#filters + 1] = filter
-    filters[name] = filter
-    return control
-end
-
+-- Stacks the filters, leaving out what doesn't apply.
 local function LayoutFilters()
-    local shown, height = 0, 0
+    local shown = 0
     for _, filter in ipairs(filters) do
-        filter.caption:SetHidden(not filter.isShown)
-        filter.control:SetHidden(not filter.isShown)
-        if filter.isShown then shown, height = shown + 1, height + 18 + filter.height end
+        filter:SetHidden(not filter.isShown)
+        if filter.isShown then shown = shown + 1 end
     end
-    local gap = zo_clamp((page.left:GetHeight() - 52 - height) / shown, 2, 10)
-    local y, width = 8, LEFT_WIDTH - 24
+    local gap = zo_clamp((page.left:GetHeight() - 52) / shown - FILTER_HEIGHT, 2, 10)
+    local y = 8
     for _, filter in ipairs(filters) do
         if filter.isShown then
-            Widgets.Place(filter.caption, 12, y, width, 18)
-            Widgets.Place(filter.control, 12, y + 18)
-            if filter.control.LayOut then
-                filter.control.LayOut(width, filter.height)
-            else
-                filter.control:SetDimensions(width, filter.height)
-            end
-            y = y + 18 + filter.height + gap
+            filter:ClearAnchors()
+            filter:SetAnchor(TOPLEFT, page.left, TOPLEFT, 12, y)
+            y = y + FILTER_HEIGHT + gap
         end
     end
 end
 
 -- Two number fields for the lowest and the highest value.
-local function RangeFields(minField, maxField, isWhole)
-    local holder = WINDOW_MANAGER:CreateControl(nil, page.left, CT_CONTROL)
-    local function Field(name, placeholder)
-        return Widgets.Edit(holder, placeholder, function(text)
+local function SetUpRange(range, minField, maxField, isWhole)
+    Widgets.FindParts(range, "Low", "High")
+    local function SetUp(field, name)
+        Widgets.SetUpField(field, function(text)
             local number = Widgets.ParseNumber(text)
             if number and isWhole then number = zo_round(number) end
             search[name] = number and number > 0 and number or nil
             Changed(TEXT_DELAY_MS)
         end, RunSearch)
     end
-    local low, high = Field(minField, "from"), Field(maxField, "to")
-    function holder.LayOut(width, height)
-        holder:SetDimensions(width, height)
-        Widgets.Place(low, 0, 0, width / 2 - 4, height)
-        Widgets.Place(high, width / 2 + 4, 0, width / 2 - 4, height)
+    SetUp(range.low, minField)
+    SetUp(range.high, maxField)
+    function range.Update(force)
+        range.low.SetValue(Widgets.NumberText(search[minField]), force)
+        range.high.SetValue(Widgets.NumberText(search[maxField]), force)
     end
-    function holder.Update(force)
-        low.SetValue(Widgets.NumberText(search[minField]), force)
-        high.SetValue(Widgets.NumberText(search[maxField]), force)
-    end
-    return holder
 end
 
 -- Levels are up to 50, or champion points; the button switches between the two.
-local function LevelFields()
-    local holder = RangeFields("levelMin", "levelMax", true)
-    local SetFieldWidth, UpdateFields = holder.LayOut, holder.Update
-    local button = Widgets.Button(holder, "Level", function()
+local function UpdateLevelKind()
+    filters.level.kind.label:SetText(search.levelChampion and "CP" or "Level")
+end
+
+local function SetUpLevelKind(button)
+    Widgets.SetUpButton(button, function()
         search.levelChampion = not search.levelChampion or nil
-        holder.Update()
+        UpdateLevelKind()
         if search.levelMin or search.levelMax then Changed() end
     end)
     Widgets.AddTooltip(button, "Click to switch between level and champion points")
-    function holder.LayOut(width, height)
-        SetFieldWidth(width - 62, height)
-        holder:SetWidth(width)
-        Widgets.Place(button, width - 54, 0, 54, height)
-    end
-    function holder.Update(force)
-        UpdateFields(force)
-        button.label:SetText(search.levelChampion and "CP" or "Level")
-    end
-    return holder
 end
 
 local function QualityLevels()
@@ -283,37 +255,45 @@ local function DealLevels()
     return levels
 end
 
-local function BuildFilters()
-    local left = page.left
-    local function Choice(field)
-        return Widgets.Dropdown(left, function(value)
+local function SetUpFilters()
+    for i, name in ipairs(FILTERS) do
+        local filter = page.left:GetNamedChild(name)
+        Widgets.FindParts(filter, "Field", "Kind")
+        filter.isShown = true
+        filters[i], filters[name:sub(1, 1):lower() .. name:sub(2)] = filter, filter
+    end
+    local function SetUpChoice(field)
+        Widgets.SetUpDropdown(filters[field].field, function(value)
             search[field] = value
             Changed()
         end)
     end
-    AddFilter("text", "Name", Widgets.Edit(left, "Part of the name", function(text)
+    Widgets.SetUpField(filters.text.field, function(text)
         search.text = text ~= "" and text or nil
         Changed(TEXT_DELAY_MS)
-    end, RunSearch))
-    AddFilter("category", "Category", Widgets.Dropdown(left, SetCategory))
-    AddFilter("subcategory", "Type", Choice("subcategory"))
-    AddFilter("trait", "Trait", Choice("trait"))
-    AddFilter("enchantment", "Enchantment", Choice("enchantment"))
-    AddFilter("level", "Level", LevelFields())
-    AddFilter("quality", "Quality", Widgets.LevelButtons(left, QualityLevels(), function(low, high)
+    end, RunSearch)
+    Widgets.SetUpDropdown(filters.category.field, SetCategory)
+    Widgets.SetUpIconRow(page.types, function(value)
+        search.subcategory = value
+        Changed()
+    end)
+    SetUpChoice("trait")
+    SetUpChoice("enchantment")
+    SetUpChoice("unknown")
+    filters.unknown.field.SetChoices(Store.UNKNOWN_CHOICES)
+    SetUpRange(filters.level.field, "levelMin", "levelMax", true)
+    SetUpLevelKind(filters.level.kind)
+    SetUpRange(filters.price.field, "priceMin", "priceMax", true)
+    SetUpRange(filters.unitPrice.field, "unitPriceMin", "unitPriceMax")
+    Widgets.SetUpLevelButtons(filters.quality.field, QualityLevels(), function(low, high)
         search.qualityMin, search.qualityMax = low, high
         Changed()
-    end))
-    AddFilter("price", "Price", RangeFields("priceMin", "priceMax", true))
-    AddFilter("unitPrice", "Price each", RangeFields("unitPriceMin", "unitPriceMax"))
-    AddFilter("deal", "Deal", Widgets.LevelButtons(left, DealLevels(), function(low, high)
+    end)
+    Widgets.SetUpLevelButtons(filters.deal.field, DealLevels(), function(low, high)
         search.dealMin, search.dealMax = low, high
         Changed()
-    end))
-    AddFilter("unknown", "Show", Choice("unknown"))
-    filters.unknown.control.SetChoices(Store.UNKNOWN_CHOICES)
-
-    page.reset = Widgets.Button(left, "Clear all filters", Browse.Reset)
+    end)
+    Widgets.SetUpButton(page.left:GetNamedChild("Reset"), Browse.Reset)
 end
 
 -- Brings every filter in line with the search. force: also a field being typed in.
@@ -327,33 +307,33 @@ function UpdateFilters(force)
     for _, params in ipairs(group and group.categories or {}) do
         categories[#categories + 1] = { name = params:GetFormattedName(), value = params:GetKey() }
     end
-    filters.category.control.SetChoices(categories)
-    filters.category.control.SetValue(search.category)
+    filters.category.field.SetChoices(categories)
+    filters.category.field.SetValue(search.category)
     filters.category.isShown = #categories > 1
 
     local params, types = Store.GetCategory(search.category), {}
     for i = 1, params:GetNumSubcategories() do
-        types[i] = { name = params:GetSubcategoryName(i), value = i > 1 and params:GetSubcategoryKey(i) or nil }
+        types[i] = { name = params:GetSubcategoryName(i), value = i > 1 and params:GetSubcategoryKey(i) or nil,
+            icons = params:GetSubcategoryIcons(i) }
     end
-    filters.subcategory.control.SetChoices(types)
-    filters.subcategory.control.SetValue(search.subcategory)
-    filters.subcategory.isShown = #types > 1
+    page.types.SetChoices(types, search.subcategory, params:GetFormattedName())
 
     for name, kind in pairs({ trait = "Traits", enchantment = "Enchantments" }) do
         local choices = Store.GetFeatureChoices(Store.GetFeatureKey(search.category, kind))
-        filters[name].control.SetChoices(choices)
-        filters[name].control.SetValue(search[name])
+        filters[name].field.SetChoices(choices)
+        filters[name].field.SetValue(search[name])
         filters[name].isShown = #choices > 1
     end
     filters.level.isShown = Store.GetFeatureKey(search.category, "LevelRange") ~= nil
 
-    filters.text.control.SetValue(search.text or "", force)
-    filters.level.control.Update(force)
-    filters.price.control.Update(force)
-    filters.unitPrice.control.Update(force)
-    filters.quality.control.SetValue(search.qualityMin, search.qualityMax)
-    filters.deal.control.SetValue(search.dealMin, search.dealMax)
-    filters.unknown.control.SetValue(search.unknown)
+    filters.text.field.SetValue(search.text or "", force)
+    filters.level.field.Update(force)
+    UpdateLevelKind()
+    filters.price.field.Update(force)
+    filters.unitPrice.field.Update(force)
+    filters.quality.field.SetValue(search.qualityMin, search.qualityMax)
+    filters.deal.field.SetValue(search.dealMin, search.dealMax)
+    filters.unknown.field.SetValue(search.unknown)
     page.header.SetSort(search.sort, search.descending)
     LayoutFilters()
 end
@@ -382,37 +362,12 @@ local function ItemNote(item)
     return table.concat(parts, "  -  ")
 end
 
-local function BuildResults(width, height)
-    local listWidth = width - 16 -- the scroll bar
-    local columns = {
-        { key = "deal", name = "Deal", width = 74, isSortable = true },
-        { key = "price", name = "Price", width = 96, isSortable = true },
-        { key = "unitPrice", name = "Price each", width = 92, isSortable = true },
-        { key = "time", name = "Time left", width = 78, isSortable = true },
-    }
-    local x = listWidth - 16
-    for _, column in ipairs(columns) do
-        x = x - column.width
-        column.x, column.alignment = x, TEXT_ALIGN_RIGHT
-        x = x - 12 -- room for the arrow
-        columns[column.key] = column
-    end
-    local nameWidth = x
-    columns[#columns + 1] = { key = "name", name = "Item", x = ROW_HEIGHT + 4, width = 200 }
-
-    page.header = Widgets.Header(page, columns, SetSort)
-
-    page.results = Widgets.List(page, {
-        rowHeight = ROW_HEIGHT,
-        Build = function(row)
-            Widgets.BuildItemCell(row, ROW_HEIGHT)
-            Widgets.PlaceItemCell(row, ROW_HEIGHT, nameWidth)
-            for _, key in ipairs({ "deal", "price", "unitPrice", "time" }) do
-                row[key] = Widgets.Label(row, "", key == "price" and FONTS.bold or FONTS.normal,
-                    key == "price" and COLORS.gold or key == "time" and COLORS.dim or COLORS.text, TEXT_ALIGN_RIGHT)
-                Widgets.Place(row[key], columns[key].x, 0, columns[key].width, ROW_HEIGHT)
-            end
-        end,
+local function SetUpResults()
+    Widgets.SetUpHeader(page.header, { Deal = "deal", Price = "price", UnitPrice = "unitPrice", Time = "time" }, SetSort)
+    Widgets.SetUpButton(page.more, Browse.ShowMore)
+    Widgets.SetUpList(page.results, {
+        template = "AdvancedTrader_ResultRow", rowHeight = 46,
+        parts = { "Icon", "Stack", "Name", "Note", "Deal", "Price", "UnitPrice", "Time" },
         Fill = function(row, item)
             Widgets.FillItemCell(row, item, ItemNote(item))
             row.price:SetText(AT.FormatGold(item.price))
@@ -441,20 +396,6 @@ local function BuildResults(width, height)
             ShowMenu(row)
         end,
     })
-
-    page.empty = Widgets.Label(page, "Nothing here matches these filters", FONTS.title, COLORS.dim, TEXT_ALIGN_CENTER)
-    page.empty:SetHidden(true)
-
-    page.status = Widgets.Label(page, "", FONTS.normal, COLORS.dim)
-    page.more = Widgets.Button(page, "Show more results", Browse.ShowMore)
-
-    local left, top = LEFT_WIDTH + GAP, CATEGORY_HEIGHT + GAP
-    local listHeight = height - top - HEADER_HEIGHT - STATUS_HEIGHT - 8
-    Widgets.Place(page.header, left, top, width, HEADER_HEIGHT)
-    Widgets.Place(page.results, left, top + HEADER_HEIGHT, width, listHeight)
-    Widgets.Place(page.empty, left, top + HEADER_HEIGHT + 60, width, 40)
-    Widgets.Place(page.status, left + 4, height - STATUS_HEIGHT, width - 190, STATUS_HEIGHT)
-    Widgets.Place(page.more, left + width - 176, height - STATUS_HEIGHT, 176, STATUS_HEIGHT)
 end
 
 -- All listings of the same item, whatever their quality or level.
@@ -512,12 +453,6 @@ local function HideDescription()
     ClearTooltip(InformationTooltip)
 end
 
-local function BuildSearchRow(row)
-    row.label = Widgets.Label(row, "")
-    row.label:SetAnchor(TOPLEFT, row, TOPLEFT, 8, 0)
-    row.label:SetAnchor(BOTTOMRIGHT, row, BOTTOMRIGHT, -8, 0)
-end
-
 local function OpenMenu(entry, row)
     ClearMenu()
     AddMenuItem("Rename", function()
@@ -545,21 +480,19 @@ end
 local function UpdateSearchLists()
     page.saved.Show(Store.GetSavedSearches(), true)
     page.recent.Show(Store.GetHistory(), true)
-    page.savedHint:SetHidden(#Store.GetSavedSearches() > 0)
+    page.right.savedHint:SetHidden(#Store.GetSavedSearches() > 0)
 end
 
-local function BuildSearches(height)
+local function SetUpSearches()
     local right = page.right
-    local listWidth, savedHeight = RIGHT_WIDTH - 12, zo_round((height - 92) * 0.62)
-    local savedTitle = Widgets.Label(right, "Saved searches", FONTS.bold)
-    Widgets.Place(savedTitle, 12, 8, 130, 28)
-    page.save = Widgets.Button(right, "Save", Browse.SaveCurrent)
-    Widgets.Place(page.save, RIGHT_WIDTH - 72, 8, 60, 28)
-    Widgets.AddTooltip(page.save, "Save the current filters")
+    Widgets.FindParts(right, "Save", "Saved", "SavedHint", "Recent")
+    page.saved, page.recent = right.saved, right.recent
+    Widgets.SetUpButton(right.save, Browse.SaveCurrent)
+    Widgets.AddTooltip(right.save, "Save the current filters")
 
-    local options = {
-        rowHeight = 30, Build = BuildSearchRow, OnEnter = ShowDescription, OnExit = HideDescription,
-        IsChosen = IsCurrent,
+    Widgets.SetUpList(right.saved, {
+        template = "AdvancedTrader_SearchRow", rowHeight = 30, parts = { "Label" },
+        OnEnter = ShowDescription, OnExit = HideDescription, IsChosen = IsCurrent,
         Fill = function(row, entry)
             row.label:SetText(entry.name)
             row.label:SetColor(unpack(#Store.GetSavedSearchProblems(entry) > 0 and COLORS.warning or COLORS.text))
@@ -567,18 +500,10 @@ local function BuildSearches(height)
         OnClick = function(entry, mouseButton, row)
             if mouseButton == MOUSE_BUTTON_INDEX_RIGHT then OpenMenu(entry, row) else Browse.SetSearch(entry) end
         end,
-    }
-    page.saved = Widgets.List(right, options)
-    Widgets.Place(page.saved, 6, 42, listWidth, savedHeight)
-    page.savedHint = Widgets.Label(right, "None yet. Set some filters\nand click Save.", FONTS.small, COLORS.dim)
-    page.savedHint:SetMaxLineCount(2)
-    Widgets.Place(page.savedHint, 14, 44, listWidth - 16, 44)
-
-    local recentTop = 42 + savedHeight + 8
-    local recentTitle = Widgets.Label(right, "Recent searches", FONTS.bold)
-    Widgets.Place(recentTitle, 12, recentTop, 200, 28)
-    page.recent = Widgets.List(right, {
-        rowHeight = 28, Build = BuildSearchRow, OnEnter = ShowDescription, OnExit = HideDescription,
+    })
+    Widgets.SetUpList(right.recent, {
+        template = "AdvancedTrader_SearchRow", rowHeight = 28, parts = { "Label" },
+        OnEnter = ShowDescription, OnExit = HideDescription,
         Fill = function(row, entry)
             row.label:SetText(entry.name)
             row.label:SetColor(unpack(COLORS.dim))
@@ -594,35 +519,38 @@ local function BuildSearches(height)
             ShowMenu(row)
         end,
     })
-    Widgets.Place(page.recent, 6, recentTop + 32, listWidth, height - recentTop - 40)
 end
 
 -- The page -----------------------------------------------------------------------------------------
 
-function Browse.Create(control, width, height)
-    page = control
-    search = Store.GetLastSearch()
-    BuildCategories()
-    local step = (width + 4) / #page.groups
+-- What depends on the size of the page and can't be said in the XML.
+local function Layout()
+    -- The categories together are as wide as the page.
+    local step = (page:GetWidth() + 4) / #page.groups
     for i, button in ipairs(page.groups) do
-        Widgets.Place(button, (i - 1) * step, 0, step - 4, CATEGORY_HEIGHT)
+        button:SetWidth(step - 4)
+        button:ClearAnchors()
+        button:SetAnchor(TOPLEFT, page, TOPLEFT, (i - 1) * step, 0)
     end
+    LayoutFilters()
+    -- The saved searches get the larger part of the height.
+    page.saved:SetHeight(math.max(zo_round((page.right:GetHeight() - 92) * 0.62), 0))
+    UpdateSearchLists()
+end
 
-    local top = CATEGORY_HEIGHT + GAP
-    page.left = Widgets.Panel(page, COLORS.panel, true)
-    Widgets.Place(page.left, 0, top, LEFT_WIDTH, height - top)
-    BuildFilters()
-    Widgets.Place(page.reset, 12, height - top - 40, LEFT_WIDTH - 24, 30)
-
-    BuildResults(width - LEFT_WIDTH - RIGHT_WIDTH - 2 * GAP, height)
-
-    page.right = Widgets.Panel(page, COLORS.panel, true)
-    Widgets.Place(page.right, width - RIGHT_WIDTH, top, RIGHT_WIDTH, height - top)
-    BuildSearches(height - top)
-
+function Browse.SetUp(control)
+    page = control
+    Widgets.FindParts(page, "Left", "Right", "Types", "Header", "Results", "Empty", "More", "Status")
+    search = Store.GetLastSearch()
+    SetUpCategories()
+    SetUpFilters()
+    SetUpResults()
+    SetUpSearches()
     Store.OnSearchesChanged = UpdateSearchLists
     UpdateFilters(true)
-    UpdateSearchLists()
+    Layout()
+    page:SetHandler("OnRectWidthChanged", Layout)
+    page:SetHandler("OnRectHeightChanged", Layout)
 end
 
 -- Called when the page comes into view, and when another guild is chosen.

@@ -384,6 +384,7 @@ function Params:GetApplyToSearchCallback() return self.Apply end
 function Params:GetNumSubcategories() return #self.subs end
 function Params:GetSubcategoryKey(i) return self.subs[i][1] end
 function Params:GetSubcategoryName(i) return self.subs[i][2] end
+function Params:GetSubcategoryIcons(i) return { up = "type" .. i, down = "type" .. i .. "on" } end
 function Params:GetSubcategoryValue(i) return self.subs[i][3] end
 function Params:GetSubcategoryIndexForKey(key)
     for i, sub in ipairs(self.subs) do if sub[1] == key then return i end end
@@ -425,6 +426,44 @@ AddCategory(10, "Tabards", "Tabard")
 
 ZO_ItemFilterUtils = { GetTradingHouseCategoryHeaderIcons = function(header) return { up = "category" .. header } end }
 
+-- The inventory's categories: which item types are in them, and the types to choose from in each.
+local ALL = ITEM_TYPE_DISPLAY_CATEGORY_ALL
+local DISPLAY_CATEGORIES = {
+    { ITEM_TYPE_DISPLAY_CATEGORY_WEAPONS, "Weapons", { ITEMTYPE_WEAPON }, 6 },
+    { ITEM_TYPE_DISPLAY_CATEGORY_ARMOR, "Armor", { ITEMTYPE_ARMOR }, 5 },
+    { ITEM_TYPE_DISPLAY_CATEGORY_JEWELRY, "Jewelry", {}, 3 },
+    { ITEM_TYPE_DISPLAY_CATEGORY_CONSUMABLE, "Consumables",
+        { ITEMTYPE_RACIAL_STYLE_MOTIF, ITEMTYPE_RECIPE, ITEMTYPE_POTION, ITEMTYPE_MASTER_WRIT }, 12 },
+    { ITEM_TYPE_DISPLAY_CATEGORY_CRAFTING, "Materials", { ITEMTYPE_STYLE_MATERIAL }, 12 },
+    { ITEM_TYPE_DISPLAY_CATEGORY_FURNISHING, "Furnishings", {}, 6 },
+    { ITEM_TYPE_DISPLAY_CATEGORY_COMPANION, "Companion Items", {}, 4 },
+    { ITEM_TYPE_DISPLAY_CATEGORY_MISCELLANEOUS, "Miscellaneous", { ITEMTYPE_TROPHY }, 10 },
+    { ITEM_TYPE_DISPLAY_CATEGORY_STYLE_MATERIAL, "Style Materials", { ITEMTYPE_STYLE_MATERIAL }, 4 },
+}
+local displayCategories = { [ALL] = { ALL, "All", {}, 1 } }
+for _, category in ipairs(DISPLAY_CATEGORIES) do displayCategories[category[1]] = category end
+local function FilterInfo(filterType, name)
+    return { filterType = filterType, filterString = name, icons = { up = "icon", down = "icon on" } }
+end
+function ZO_ItemFilterUtils.GetItemTypeDisplayCategoryFilterDisplayInfo(category)
+    return FilterInfo(category, displayCategories[category] and displayCategories[category][2] or "Category " .. category)
+end
+-- The first two types are real ones, the others are only there to be counted and drawn.
+function ZO_ItemFilterUtils.GetSubCategoryTypesByDisplayCategoryType(category)
+    local info = displayCategories[category] or { category, "", {}, 5 }
+    local types = { "all of " .. category }
+    for i = 2, info[4] do types[i] = info[3][i - 1] or "type " .. i end
+    return types
+end
+function ZO_ItemFilterUtils.GetSearchFilterData(_, itemType) return FilterInfo(itemType, "Type " .. itemType) end
+function GetItemFilterTypeInfo(bagId, slotIndex) return (GetItemLinkItemType(Game.bags[bagId][slotIndex].link)) end
+function GetItemActorCategory() return GAMEPLAY_ACTOR_CATEGORY_PLAYER end
+function ZO_ItemFilterUtils.IsSlotInItemTypeDisplayCategoryAndSubcategory(slot, category, itemType)
+    assert(slot.actorCategory == GAMEPLAY_ACTOR_CATEGORY_PLAYER and Game.bags[slot.bagId][slot.slotIndex])
+    if not ZO_IsElementInNumericallyIndexedTable(displayCategories[category][3], slot.filterData[1]) then return false end
+    return itemType == "all of " .. category or itemType == slot.filterData[1]
+end
+
 local Feature = {}
 Feature.__index = Feature
 function Feature:GetNumChoices() return #self end
@@ -465,14 +504,20 @@ function Game.NewControl(name, parent, controlType)
     if name and name ~= "" then
         assert(rawget(_G, name) == nil, "two controls named " .. name)
     end
-    local control = setmetatable({ name = name, parent = parent, controlType = controlType, anchors = {}, handlers = {},
+    local control = setmetatable({ controlName = name, parent = parent, controlType = controlType, anchors = {}, handlers = {},
         children = {}, width = 0, height = 0, alpha = 1, order = #Game.controls + 1 }, Control)
     if parent then table.insert(parent.children, control) end
     if name then rawset(_G, name, control) end
     table.insert(Game.controls, control)
     return control
 end
-function Control:GetName() return self.name end
+function Control:GetName() return self.controlName end
+function Control:GetNamedChild(suffix)
+    for _, child in ipairs(self.children) do
+        if child.controlName == self.controlName .. suffix then return child end
+    end
+    return nil
+end
 function Control:GetParent() return self.parent end
 function Control:SetHidden(hidden) assert(hidden ~= nil, "SetHidden(nil)") self.hidden = hidden end
 function Control:IsHidden() return self.hidden == true or self.parent ~= nil and self.parent:IsHidden() end
@@ -502,7 +547,7 @@ local FRACTIONS = { [TOPLEFT] = { 0, 0 }, [TOP] = { 0.5, 0 }, [TOPRIGHT] = { 1, 
 -- Where a control is: left, top, right, bottom.
 function Control:GetRect()
     if self.rect then return unpack(self.rect) end
-    assert(#self.anchors > 0, "no anchor: " .. tostring(self.name or self.text))
+    assert(#self.anchors > 0, "no anchor: " .. tostring(self.controlName or self.text))
     local points = {}
     for i, anchor in ipairs(self.anchors) do
         local left, top, right, bottom = anchor[2]:GetRect()
@@ -518,6 +563,7 @@ function Control:GetRect()
     local left, top = points[1][2] - width * points[1][1][1], points[1][3] - height * points[1][1][2]
     return left, top, left + width, top + height
 end
+function Control:GetLeft() return (self:GetRect()) end
 function Control:GetWidth() local left, _, right = self:GetRect() return right - left end
 function Control:GetHeight() local _, top, _, bottom = self:GetRect() return bottom - top end
 function Control:SetText(text)
@@ -529,7 +575,7 @@ end
 function Control:GetText() return self.text or "" end
 function Control:SetDefaultText(text) self.defaultText = text end
 function Control:SetMaxLineCount(count) self.maxLines = count end
-function Control:SetFont(font) self.font = font end
+function Control:SetFont(font) self.font = assert(Game.fonts[font], "no such font: " .. tostring(font)) end
 function Control:SetColor(...) assert(select("#", ...) >= 3) self.color = { ... } end
 function Control:SetHorizontalAlignment(alignment) self.alignment = alignment end
 function Control:SetTexture(texture) assert(texture, "SetTexture(nil)") self.texture = texture end
@@ -555,6 +601,7 @@ function Control:SetEnabled(enabled) self.enabled = enabled end
 -- What a click with the left or right button does.
 function Game.Click(control, button)
     assert(not control:IsHidden(), "clicked something hidden")
+    assert(control.mouseEnabled and control.controlType ~= CT_BACKDROP, "clicked something that doesn't take the mouse")
     if control.handlers.OnMouseEnter then control.handlers.OnMouseEnter(control) end
     control.handlers.OnMouseUp(control, button or MOUSE_BUTTON_INDEX_LEFT, true, false, false, false)
 end
@@ -579,7 +626,7 @@ function ZO_PreHook() end
 local ComboBox = {}
 ComboBox.__index = ComboBox
 function ComboBox:SetSortsItems() end
-function ComboBox:SetFont() end
+function ComboBox:SetFont(font) assert(Game.fonts[font], "no such font: " .. tostring(font)) end
 function ComboBox:ClearItems() self.items, self.control.text = {}, "" end
 function ComboBox:CreateItemEntry(name, callback) assert(type(name) == "string") return { name = name, callback = callback } end
 function ComboBox:AddItem(item) table.insert(self.items, item) end
@@ -590,15 +637,202 @@ function ComboBox:SelectItemByIndex(i, ignoreCallback)
 end
 function ZO_ComboBox_ObjectFromContainer(control) return control.comboBox end
 
-function CreateControlFromVirtual(name, parent, template)
-    local control = Game.NewControl(name, parent, template)
-    control.template = template
-    if template == "ZO_ComboBox" then
+-- XML layouts ------------------------------------------------------------------------------------------
+--
+-- Reads what the store's XML files use, and stops at anything else, so that a typing mistake doesn't go
+-- unnoticed: the game only writes those to a log. What's allowed comes from "UI XML Layout" in the game's API
+-- documentation.
+
+Game.fonts, Game.templates, Game.xmlColors = {}, {}, {}
+
+local CONTROL_TYPES = { Control = CT_CONTROL, TopLevelControl = CT_TOPLEVELCONTROL, Backdrop = CT_BACKDROP, Label = CT_LABEL,
+    Texture = CT_TEXTURE, EditBox = CT_EDITBOX, Slider = CT_SLIDER }
+local POINTS = { TOPLEFT = TOPLEFT, TOP = TOP, TOPRIGHT = TOPRIGHT, LEFT = LEFT, CENTER = CENTER, RIGHT = RIGHT,
+    BOTTOMLEFT = BOTTOMLEFT, BOTTOM = BOTTOM, BOTTOMRIGHT = BOTTOMRIGHT }
+local ALIGNMENTS = { LEFT = TEXT_ALIGN_LEFT, CENTER = TEXT_ALIGN_CENTER, RIGHT = TEXT_ALIGN_RIGHT }
+
+-- The game's own templates that are used: what type they are.
+local GAME_TEMPLATES = { ZO_ComboBox = "Control", ZO_ScrollList = "Control", ZO_Slider = "Slider", ZO_DefaultEdit = "EditBox" }
+
+local function Bool(value)
+    assert(value == "true" or value == "false", "not true or false: " .. value)
+    return value == "true"
+end
+local function Number(value) return assert(tonumber(value or 0), "not a number: " .. tostring(value)) end
+local function Hex(value)
+    local a, r, g, b = value:match("^(%x?%x?)(%x%x)(%x%x)(%x%x)$")
+    assert(r, "not a color: " .. value)
+    Game.xmlColors[value] = true
+    return tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255, a ~= "" and tonumber(a, 16) / 255 or 1
+end
+local function Point(value) return assert(POINTS[value], "not a point: " .. tostring(value)) end
+
+-- By the type of the control ("" is for all), what an attribute does.
+local ATTRIBUTES = {
+    [""] = {
+        name = function() end, inherits = function() end, virtual = function() end,
+        hidden = function(control, value) control:SetHidden(Bool(value)) end,
+        mouseEnabled = function(control, value) control:SetMouseEnabled(Bool(value)) end,
+    },
+    Backdrop = {
+        centerColor = function(control, value) control:SetCenterColor(Hex(value)) end,
+        edgeColor = function(control, value) control:SetEdgeColor(Hex(value)) end,
+        layer = function(_, value) assert(value == "CONTROLS") end,
+        mouseEnabled = function() error("a Backdrop is below the window, which gets its clicks") end,
+    },
+    Label = {
+        text = function(control, value) control:SetText(value) end,
+        font = function(control, value) control:SetFont(value) end,
+        color = function(control, value) control:SetColor(Hex(value)) end,
+        horizontalAlignment = function(control, value) control:SetHorizontalAlignment(assert(ALIGNMENTS[value])) end,
+        verticalAlignment = function(_, value) assert(value == "CENTER") end,
+        wrapMode = function(_, value) assert(value == "ELLIPSIS") end,
+        maxLineCount = function(control, value) control:SetMaxLineCount(Number(value)) end,
+    },
+    Texture = {
+        textureFile = function(control, value) control:SetTexture(value) end,
+    },
+    EditBox = {
+        font = function(control, value) control:SetFont(value) end,
+        defaultText = function(control, value) control:SetDefaultText(value) end,
+        maxInputCharacters = function(_, value) Number(value) end,
+        selectAllOnFocus = function(_, value) Bool(value) end,
+    },
+}
+local ENTITIES = { lt = "<", gt = ">", amp = "&", quot = '"' }
+
+-- A file as { tag, attributes, line, children }.
+local function ParseXml(path)
+    local file = assert(io.open(path, "rb"))
+    local text = file:read("*a"):gsub("<!%-%-.-%-%->", function(comment) return (comment:gsub("[^\n]", "")) end)
+    file:close()
+    local root, line, position = { children = {} }, 1, 1
+    local open = { root }
+    while true do
+        local first, last, closing, tag, inner, single = text:find("<(/?)(%w+)([^<>]-)(/?)>", position)
+        local between = text:sub(position, (first or 0) - 1)
+        assert(not between:find("%S"), path .. ":" .. line .. ": text between the tags")
+        if not first then break end
+        line = line + select(2, between:gsub("\n", ""))
+        if closing == "/" then
+            local closed = table.remove(open)
+            assert(closed.tag == tag, path .. ":" .. line .. ": </" .. tag .. "> closes <" .. tostring(closed.tag) .. ">")
+        else
+            local node = { tag = tag, attributes = {}, children = {}, line = path .. ":" .. line }
+            local rest = inner:gsub('%s+([%w]+)="([^"]*)"', function(name, value)
+                assert(node.attributes[name] == nil, node.line .. ": " .. name .. " twice")
+                node.attributes[name] = value:gsub("&(%w+);", ENTITIES)
+                return ""
+            end)
+            assert(not rest:find("%S"), node.line .. ": can't read " .. rest)
+            table.insert(open[#open].children, node)
+            if single == "" then open[#open + 1] = node end
+        end
+        line = line + select(2, text:sub(first, last):gsub("\n", ""))
+        position = last + 1
+    end
+    assert(#open == 1, path .. ": <" .. tostring(open[#open].tag) .. "> isn't closed")
+    return root.children
+end
+
+local MakeControl
+
+-- Gives a control what a node says: attributes, size and children. Anchors in the node replace those of the
+-- template it came from.
+local function Apply(control, node)
+    local own = ATTRIBUTES[node.tag] or {}
+    for name, value in pairs(node.attributes) do
+        local Set = assert(own[name] or ATTRIBUTES[""][name], node.line .. ": " .. node.tag .. " has no " .. name)
+        Set(control, value)
+    end
+    local hasAnchors = false
+    for _, part in ipairs(node.children) do
+        local attributes = part.attributes
+        if part.tag == "Dimensions" then
+            if attributes.x then control.width = Number(attributes.x) end
+            if attributes.y then control.height = Number(attributes.y) end
+        elseif part.tag == "Anchor" or part.tag == "AnchorFill" then
+            if not hasAnchors then control:ClearAnchors() end
+            hasAnchors = true
+            if part.tag == "AnchorFill" then
+                control:SetAnchorFill(control.parent)
+            else
+                local target = control.parent
+                if attributes.relativeTo then
+                    local name = attributes.relativeTo:gsub("%$%(parent%)", control.parent.controlName or "")
+                    target = name == "GuiRoot" and GuiRoot or rawget(_G, name)
+                    assert(target, part.line .. ": there's no " .. name .. " yet")
+                end
+                local point = Point(attributes.point)
+                control:SetAnchor(point, target, attributes.relativePoint and Point(attributes.relativePoint) or point,
+                    Number(attributes.offsetX), Number(attributes.offsetY))
+            end
+        elseif part.tag == "Edge" then
+            assert(node.tag == "Backdrop", part.line .. ": only for a Backdrop")
+        elseif part.tag == "Controls" then
+            for _, child in ipairs(part.children) do MakeControl(child, control) end
+        else
+            error(part.line .. ": unknown part " .. part.tag)
+        end
+    end
+end
+
+-- The control's type, the game's template it's made from if any, and our templates, the most basic one first.
+local function GetTemplates(node)
+    local templates, gameTemplate = { node }, nil
+    while templates[1].attributes.inherits do
+        local current = templates[1]
+        local name = current.attributes.inherits
+        if GAME_TEMPLATES[name] then
+            assert(GAME_TEMPLATES[name] == current.tag, current.line .. ": " .. name .. " isn't a " .. current.tag)
+            gameTemplate = name
+            break
+        end
+        local template = assert(Game.templates[name], current.line .. ": no template " .. name)
+        assert(template.tag == current.tag, current.line .. ": " .. name .. " isn't a " .. current.tag)
+        table.insert(templates, 1, template)
+    end
+    return templates, gameTemplate
+end
+
+function MakeControl(node, parent, name)
+    assert(CONTROL_TYPES[node.tag], node.line .. ": unknown control " .. node.tag)
+    name = name or assert(node.attributes.name, node.line .. ": a control without a name")
+    name = name:gsub("%$%(parent%)", parent.controlName or "")
+    local templates, gameTemplate = GetTemplates(node)
+    local control = Game.NewControl(name, parent, CONTROL_TYPES[node.tag])
+    control.template = gameTemplate
+    if gameTemplate == "ZO_ComboBox" then
         control.comboBox = setmetatable({ control = control, items = {} }, ComboBox)
-    elseif template == "ZO_ScrollList" then
+    elseif gameTemplate == "ZO_ScrollList" then
         control.types, control.data, control.rows = {}, {}, {}
     end
+    for _, template in ipairs(templates) do Apply(control, template) end
     return control
+end
+
+function Game.LoadXml(path)
+    for _, root in ipairs(ParseXml(path)) do
+        assert(root.tag == "GuiXml", path .. ": starts with " .. root.tag)
+        for _, part in ipairs(root.children) do
+            if part.tag == "Font" then
+                Game.fonts[part.attributes.name] = part.attributes.font
+            else
+                assert(part.tag == "Controls", part.line .. ": unknown part " .. part.tag)
+                for _, node in ipairs(part.children) do
+                    local name = node.attributes.name
+                    assert(node.attributes.virtual == "true", node.line .. ": would be made at login")
+                    assert(not Game.templates[name], node.line .. ": two templates named " .. name)
+                    GetTemplates(node) -- a template has to come after what it's based on
+                    Game.templates[name] = node
+                end
+            end
+        end
+    end
+end
+
+function CreateControlFromVirtual(name, parent, template, suffix)
+    return MakeControl(assert(Game.templates[template], "no template " .. tostring(template)), parent, name .. (suffix or ""))
 end
 
 function ZO_ScrollList_AddDataType(list, id, template, height, setup, hide)
@@ -613,28 +847,37 @@ function ZO_ScrollList_CreateDataEntry(id, data)
 end
 function ZO_ScrollList_RefreshVisible(list)
     for _, row in ipairs(list.rows) do
-        if not row.hidden then list.types[1].setup(row, row.dataEntry.data) end
+        if not row.hidden then list.types[row.typeId].setup(row, row.dataEntry.data) end
     end
 end
 function ZO_ScrollList_Commit(list)
-    local info, height = list.types[1], list:GetHeight()
+    local height, top = list:GetHeight(), 0
     assert(height > 0, "list without a height")
+    local free = {} -- [type] = rows to use again
     for _, row in ipairs(list.rows) do
         if not row.hidden then
             row.hidden = true
-            info.hide(row, row.dataEntry.data)
+            list.types[row.typeId].hide(row, row.dataEntry.data)
         end
+        free[row.typeId] = free[row.typeId] or {}
+        table.insert(free[row.typeId], row)
     end
-    for i = 1, math.min(#list.data, math.floor(height / info.height)) do
-        local row = list.rows[i]
+    for _, entry in ipairs(list.data) do
+        local info = assert(list.types[entry.typeId], "no such type of row")
+        if top + info.height > height then break end
+        local row = table.remove(free[entry.typeId] or {}, 1)
         if not row then
-            row = Game.NewControl(nil, list, CT_CONTROL)
-            row:SetAnchor(TOPLEFT, list, TOPLEFT, 0, (i - 1) * info.height)
-            row:SetAnchor(TOPRIGHT, list, TOPRIGHT, -16, (i - 1) * info.height)
-            list.rows[i] = row
+            row = CreateControlFromVirtual(string.format("%s%dRow%d", list.controlName, entry.typeId, #list.rows + 1), list,
+                info.template)
+            row.typeId = entry.typeId
+            table.insert(list.rows, row)
         end
-        row.hidden, row.dataEntry = false, list.data[i]
-        info.setup(row, list.data[i].data)
+        row:ClearAnchors()
+        row:SetAnchor(TOPLEFT, list, TOPLEFT, 0, top)
+        row:SetAnchor(TOPRIGHT, list, TOPRIGHT, -16, top)
+        top = top + info.height
+        row.hidden, row.dataEntry = false, entry
+        info.setup(row, entry.data)
     end
 end
 function ZO_ScrollList_ResetToTop() end
@@ -704,8 +947,25 @@ INTERACT_WINDOW = { RegisterCallback = function(_, _, callback) Game.OnTalk = ca
 function GetChatterOption() return "Guild Store", Game.chatter end
 function SelectChatterOption(i) table.insert(Game.log, "chose line " .. i) end
 for _, name in ipairs({ "AwesomeGuildStore", "AwesomeGuildStore_Data", "AdvancedTraderSearchesVars", "AdvancedTraderData",
-    "TRADING_HOUSE" }) do
+    "TRADING_HOUSE", "EsoTradingHub", "AutoCategory" }) do
     Game.missing[name] = true
+end
+
+-- The part of AutoCategory that other addons can ask. rules: { [item type] = { name, priority, isHidden } }.
+function Game.MakeAutoCategory(rules)
+    local bag = { isUngroupedHidden = false }
+    local auto = { Inited = true, Enabled = true, asked = 0, collapsed = {}, saved = { bags = { bag, [4] = bag } },
+        acctSaved = { appearance = { CATEGORY_OTHER_TEXT = "Others" } } }
+    function auto:MatchCategoryRules(bagId, slotIndex)
+        self.asked = self.asked + 1
+        local rule = rules[GetItemLinkItemType(Game.bags[bagId][slotIndex].link)]
+        local bagType = bagId == BAG_VIRTUAL and 4 or 1
+        if not rule then return false, "", 0, 0, bagType, false end
+        return true, rule[1], 0, rule[2], bagType, rule[3]
+    end
+    function auto.IsCategoryCollapsed(bagType, name) return auto.collapsed[bagType .. name] or false end
+    function auto.SetCategoryCollapsed(bagType, name, collapsed) auto.collapsed[bagType .. name] = collapsed end
+    return auto
 end
 
 -- Loads the addon's files as at login. saved: what the last session saved ({ sv, searches }), or nil.
@@ -714,7 +974,8 @@ function Game.Login(saved, options)
     saved = saved or {}
     Game.events, Game.updates, Game.chat, Game.log = {}, {}, {}, {}
     Game.interaction, pending, Game.cooldown, Game.selected, listed = nil, nil, 0, nil, {}
-    for _, control in ipairs(Game.controls) do if control.name then rawset(_G, control.name, nil) end end
+    for _, control in ipairs(Game.controls) do if control.controlName then rawset(_G, control.controlName, nil) end end
+    Game.fonts, Game.templates = {}, {}
     Game.controls, ESO_STORE_SYSTEM.keyboardObject, ESO_STORE_SYSTEM.keyboardRootScene = {}, nil, nil
     rawset(_G, "AwesomeGuildStore", options.ags and {} or nil)
     rawset(_G, "AwesomeGuildStore_Data", options.ags)
@@ -729,8 +990,8 @@ function Game.Login(saved, options)
     AT.FormatGold = function(value) return ZO_CommaDelimitNumber(zo_round(value)) end
     dofile("Deal.lua")
     for line in io.lines("AdvancedTrader.addon") do
-        local path = line:match("^(store/[%w_]+%.lua)")
-        if path then dofile(path) end
+        local path = line:match("^(store/[%w_]+%.%a+)")
+        if path and path:find("%.xml$") then Game.LoadXml(path) elseif path then dofile(path) end
     end
     AT.sv = saved.sv or {}
     for key, value in pairs(AT.defaults) do

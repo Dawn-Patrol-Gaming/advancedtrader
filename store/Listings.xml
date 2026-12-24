@@ -1,0 +1,93 @@
+<!-- The page with your own listings. -->
+<GuiXml>
+    <Controls>
+        <Control name="AdvancedTrader_ListingRow" inherits="AdvancedTrader_ItemRow" virtual="true">
+            <Controls>
+                <Control name="$(parent)Remove" inherits="AdvancedTrader_Button">
+                    <Dimensions x="90" y="28"/>
+                    <Anchor point="RIGHT" offsetX="-8"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="Take down"/>
+                    </Controls>
+                </Control>
+                <Label name="$(parent)Deal" inherits="AdvancedTrader_Cell">
+                    <Dimensions x="110"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)Remove" relativePoint="LEFT" offsetX="-14"/>
+                </Label>
+                <Label name="$(parent)Price" inherits="AdvancedTrader_PriceCell">
+                    <Dimensions x="110"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)Deal" relativePoint="LEFT" offsetX="-14"/>
+                </Label>
+                <Label name="$(parent)UnitPrice" inherits="AdvancedTrader_Cell">
+                    <Dimensions x="110"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)Price" relativePoint="LEFT" offsetX="-14"/>
+                </Label>
+                <Label name="$(parent)Time" inherits="AdvancedTrader_DimCell">
+                    <Dimensions x="100"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)UnitPrice" relativePoint="LEFT" offsetX="-14"/>
+                </Label>
+                <Label name="$(parent)Name" inherits="AdvancedTrader_ItemName">
+                    <Anchor point="TOPLEFT" offsetX="50" offsetY="3"/>
+                    <Anchor point="TOPRIGHT" relativeTo="$(parent)Time" relativePoint="TOPLEFT" offsetX="-14" offsetY="3"/>
+                </Label>
+                <Label name="$(parent)Note" inherits="AdvancedTrader_ItemNote">
+                    <Anchor point="TOPLEFT" offsetX="50" offsetY="23"/>
+                    <Anchor point="TOPRIGHT" relativeTo="$(parent)Time" relativePoint="TOPLEFT" offsetX="-14" offsetY="23"/>
+                </Label>
+            </Controls>
+        </Control>
+
+        <Control name="AdvancedTrader_ListingsPage" virtual="true">
+            <Controls>
+                <!-- The headings count from the right like the rows do, plus 16 for the scroll bar; the first one
+                     leaves room for the Take down button. -->
+                <Control name="$(parent)Header">
+                    <Dimensions y="26"/>
+                    <Anchor point="TOPLEFT"/>
+                    <Anchor point="TOPRIGHT"/>
+                    <Controls>
+                        <Label name="$(parent)Deal" inherits="AdvancedTrader_SortColumn" text="Against ours">
+                            <Dimensions x="110"/>
+                            <Anchor point="TOPRIGHT" offsetX="-128"/>
+                        </Label>
+                        <Label name="$(parent)Price" inherits="AdvancedTrader_SortColumn" text="Price">
+                            <Dimensions x="110"/>
+                            <Anchor point="RIGHT" relativeTo="$(parent)Deal" relativePoint="LEFT" offsetX="-14"/>
+                        </Label>
+                        <Label name="$(parent)UnitPrice" inherits="AdvancedTrader_SortColumn" text="Price each">
+                            <Dimensions x="110"/>
+                            <Anchor point="RIGHT" relativeTo="$(parent)Price" relativePoint="LEFT" offsetX="-14"/>
+                        </Label>
+                        <Label name="$(parent)Time" inherits="AdvancedTrader_SortColumn" text="Time left">
+                            <Dimensions x="100"/>
+                            <Anchor point="RIGHT" relativeTo="$(parent)UnitPrice" relativePoint="LEFT" offsetX="-14"/>
+                        </Label>
+                        <Label name="$(parent)Name" inherits="AdvancedTrader_SortNameColumn" text="Item">
+                            <Anchor point="TOPLEFT" offsetX="50"/>
+                        </Label>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Items" inherits="ZO_ScrollList">
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)Header" relativePoint="BOTTOMLEFT"/>
+                    <Anchor point="BOTTOMRIGHT" offsetY="-40"/>
+                </Control>
+                <Label name="$(parent)Empty" inherits="AdvancedTrader_EmptyText" text="You have nothing listed here" hidden="true">
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)Items" relativePoint="TOPLEFT" offsetY="60"/>
+                    <Anchor point="TOPRIGHT" relativeTo="$(parent)Items" relativePoint="TOPRIGHT" offsetY="60"/>
+                </Label>
+                <Control name="$(parent)Refresh" inherits="AdvancedTrader_Button">
+                    <Dimensions x="120" y="32"/>
+                    <Anchor point="BOTTOMRIGHT"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="Refresh"/>
+                    </Controls>
+                </Control>
+                <Label name="$(parent)Status" inherits="AdvancedTrader_DimText">
+                    <Dimensions y="32"/>
+                    <Anchor point="BOTTOMLEFT" offsetX="4"/>
+                    <Anchor point="BOTTOMRIGHT" relativeTo="$(parent)Refresh" relativePoint="BOTTOMLEFT" offsetX="-16"/>
+                </Label>
+            </Controls>
+        </Control>
+    </Controls>
+</GuiXml>

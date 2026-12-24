@@ -88,13 +88,15 @@ local function MakeSellItem(bagId, slotIndex)
     }
 end
 
--- bagId: BAG_BACKPACK or BAG_VIRTUAL, the craft bag. text: only items with this in their name.
-function Store.GetSellItems(bagId, text)
+-- bagId: BAG_BACKPACK or BAG_VIRTUAL, the craft bag. text: only items with this in their name. category and
+-- itemType: only those, see Groups.lua.
+function Store.GetSellItems(bagId, text, category, itemType)
     local items = {}
     text = text and text ~= "" and zo_strlower(text) or nil
     local slotIndex = ZO_GetNextBagSlotIndex(bagId)
     while slotIndex do
-        local item = MakeSellItem(bagId, slotIndex)
+        local isWanted = not category or Store.IsInCategory(bagId, slotIndex, category, itemType)
+        local item = isWanted and MakeSellItem(bagId, slotIndex)
         if item and (not text or zo_strlower(item.name):find(text, 1, true)) then items[#items + 1] = item end
         slotIndex = ZO_GetNextBagSlotIndex(bagId, slotIndex)
     end

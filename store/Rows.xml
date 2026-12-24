@@ -1,8 +1,0 @@
-<!-- The game's scroll lists make their rows from a named template; what's in a row is added in Widgets.lua. -->
-<GuiXml>
-    <Controls>
-        <Control name="AdvancedTraderStoreRow" mouseEnabled="true" virtual="true">
-            <Dimensions y="46"/>
-        </Control>
-    </Controls>
-</GuiXml>

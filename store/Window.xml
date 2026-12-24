@@ -1,0 +1,95 @@
+<!-- The guild store window: the bar on top, and the three pages in the same place below it. Window.lua makes it
+     the first time a store is opened, and sets its size to fit the screen. -->
+<GuiXml>
+    <Controls>
+        <Control name="AdvancedTrader_Tab" inherits="AdvancedTrader_Button" virtual="true">
+            <Dimensions x="136" y="32"/>
+        </Control>
+        <Texture name="AdvancedTrader_TabIcon" virtual="true">
+            <Dimensions x="32" y="32"/>
+            <Anchor point="LEFT" offsetX="6"/>
+        </Texture>
+        <Label name="AdvancedTrader_TabText" inherits="AdvancedTrader_Text" virtual="true">
+            <Anchor point="TOPLEFT" offsetX="44"/>
+            <Anchor point="BOTTOMRIGHT" offsetX="-4"/>
+        </Label>
+        <Control name="AdvancedTrader_ArrowButton" inherits="AdvancedTrader_Button" virtual="true">
+            <Dimensions x="28" y="32"/>
+        </Control>
+
+        <TopLevelControl name="AdvancedTrader_StoreWindow" mouseEnabled="true" hidden="true" virtual="true">
+            <!-- Up a little from the middle, for the keys at the bottom of the screen. -->
+            <Anchor point="CENTER" relativeTo="GuiRoot" relativePoint="CENTER" offsetY="-28"/>
+            <Controls>
+                <Backdrop name="$(parent)Background" centerColor="F70B0D0F" edgeColor="3D424D">
+                    <Edge edgeSize="1"/>
+                    <AnchorFill/>
+                </Backdrop>
+
+                <Control name="$(parent)TabBrowse" inherits="AdvancedTrader_Tab">
+                    <Anchor point="TOPLEFT" offsetX="12" offsetY="12"/>
+                    <Controls>
+                        <Texture name="$(parent)Icon" inherits="AdvancedTrader_TabIcon" textureFile="EsoUI/Art/TradingHouse/tradinghouse_browse_tabIcon_up.dds"/>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_TabText" text="Buy"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)TabSell" inherits="AdvancedTrader_Tab">
+                    <Anchor point="LEFT" relativeTo="$(parent)TabBrowse" relativePoint="RIGHT" offsetX="6"/>
+                    <Controls>
+                        <Texture name="$(parent)Icon" inherits="AdvancedTrader_TabIcon" textureFile="EsoUI/Art/TradingHouse/tradinghouse_sell_tabIcon_up.dds"/>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_TabText" text="Sell"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)TabListings" inherits="AdvancedTrader_Tab">
+                    <Anchor point="LEFT" relativeTo="$(parent)TabSell" relativePoint="RIGHT" offsetX="6"/>
+                    <Controls>
+                        <Texture name="$(parent)Icon" inherits="AdvancedTrader_TabIcon" textureFile="EsoUI/Art/TradingHouse/tradinghouse_listings_tabIcon_up.dds"/>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_TabText" text="My listings"/>
+                    </Controls>
+                </Control>
+
+                <Control name="$(parent)PreviousGuild" inherits="AdvancedTrader_ArrowButton">
+                    <Anchor point="LEFT" relativeTo="$(parent)TabListings" relativePoint="RIGHT" offsetX="36"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="&lt;"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Guild" inherits="ZO_ComboBox">
+                    <Dimensions x="280" y="32"/>
+                    <Anchor point="LEFT" relativeTo="$(parent)PreviousGuild" relativePoint="RIGHT" offsetX="6"/>
+                </Control>
+                <Control name="$(parent)NextGuild" inherits="AdvancedTrader_ArrowButton">
+                    <Anchor point="LEFT" relativeTo="$(parent)Guild" relativePoint="RIGHT" offsetX="6"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="&gt;"/>
+                    </Controls>
+                </Control>
+
+                <Control name="$(parent)Close" inherits="AdvancedTrader_Button">
+                    <Dimensions x="32" y="32"/>
+                    <Anchor point="TOPRIGHT" offsetX="-12" offsetY="12"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="X"/>
+                    </Controls>
+                </Control>
+                <Label name="$(parent)Gold" inherits="AdvancedTrader_BoldText" color="EDC959" horizontalAlignment="RIGHT">
+                    <Dimensions x="240" y="32"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)Close" relativePoint="LEFT" offsetX="-16"/>
+                </Label>
+
+                <Control name="$(parent)PageBrowse" inherits="AdvancedTrader_BrowsePage" hidden="true">
+                    <Anchor point="TOPLEFT" offsetX="12" offsetY="60"/>
+                    <Anchor point="BOTTOMRIGHT" offsetX="-12" offsetY="-12"/>
+                </Control>
+                <Control name="$(parent)PageSell" inherits="AdvancedTrader_SellPage" hidden="true">
+                    <Anchor point="TOPLEFT" offsetX="12" offsetY="60"/>
+                    <Anchor point="BOTTOMRIGHT" offsetX="-12" offsetY="-12"/>
+                </Control>
+                <Control name="$(parent)PageListings" inherits="AdvancedTrader_ListingsPage" hidden="true">
+                    <Anchor point="TOPLEFT" offsetX="12" offsetY="60"/>
+                    <Anchor point="BOTTOMRIGHT" offsetX="-12" offsetY="-12"/>
+                </Control>
+            </Controls>
+        </TopLevelControl>
+    </Controls>
+</GuiXml>

@@ -1,4 +1,4 @@
--- The guild store window, in place of the game's own one.
+-- The guild store window, in place of the game's own one. Its layout is in Window.xml.
 --
 -- The game opens whatever window is registered for its trading house system (SYSTEMS), so ours is put there.
 -- That happens at login, before the game's window has set itself up; it then never does, and costs
@@ -10,17 +10,15 @@
 local AT = AdvancedTrader
 local Store = AT.Store
 local Widgets = Store.Widgets
-local COLORS, FONTS = Widgets.COLORS, Widgets.FONTS
 
 local EVENT_NAME = AT.name .. "StoreWindow"
 local SYSTEM_NAME = "tradingHouse"
 local MAX_WIDTH, MAX_HEIGHT, MIN_WIDTH, MIN_HEIGHT = 1400, 860, 1000, 680
-local TOP_BAR_HEIGHT, PADDING = 44, 12
 
 local PAGES = {
-    { key = "browse", name = "Buy", object = "Browse" },
-    { key = "sell", name = "Sell", object = "Sell" },
-    { key = "listings", name = "My listings", object = "Listings" },
+    { key = "browse", object = "Browse" },
+    { key = "sell", object = "Sell" },
+    { key = "listings", object = "Listings" },
 }
 
 local window = nil
@@ -258,51 +256,39 @@ local function UpdateGold()
         .. " |t16:16:EsoUI/Art/currency/currency_gold.dds|t")
 end
 
-local function CreateTopBar(width)
-    local x = PADDING
-    for _, page in ipairs(PAGES) do
-        local tab = Widgets.Button(window, page.name, function() Store.ShowPage(page.key) end)
-        Widgets.Place(tab, x, PADDING, 124, 32)
-        tabs[page.key] = tab
-        x = x + 130
+-- The game makes the parts of its own store window when that is first opened, which never happens with ours.
+-- These addons use them without checking, and have no setting to leave the store alone.
+local function PrepareOtherAddons()
+    if not TRADING_HOUSE or TRADING_HOUSE.initialized then return end
+    -- CraftStore: marks items in the game's list of results, after every answer from the store.
+    EVENT_MANAGER:UnregisterForEvent("CSEE", EVENT_TRADING_HOUSE_RESPONSE_RECEIVED)
+    -- EsoTradingHub: refreshes that list and the page number before it reads the results, and hides the tabs
+    -- during a scan. It can go on reading.
+    if EsoTradingHub then
+        local function DoNothing() end
+        TRADING_HOUSE.RebuildSearchResultsPage = DoNothing
+        TRADING_HOUSE.pageNumberLabel = { SetText = DoNothing }
+        TRADING_HOUSE.menuBar = { SetHidden = DoNothing }
     end
-
-    local guildX = x + 30
-    window.previousGuild = Widgets.Button(window, "<", function() Store.StepGuild(-1) end)
-    Widgets.Place(window.previousGuild, guildX, PADDING, 28, 32)
-    window.guild = Widgets.Dropdown(window, Store.SelectGuild)
-    Widgets.Place(window.guild, guildX + 34, PADDING, 280, 32)
-    window.nextGuild = Widgets.Button(window, ">", function() Store.StepGuild(1) end)
-    Widgets.Place(window.nextGuild, guildX + 320, PADDING, 28, 32)
-
-    window.gold = Widgets.Label(window, "", FONTS.bold, COLORS.gold, TEXT_ALIGN_RIGHT)
-    Widgets.Place(window.gold, width - 300, PADDING, 240, 32)
-    local close = Widgets.Button(window, "X", function() SCENE_MANAGER:HideCurrentScene() end)
-    Widgets.Place(close, width - PADDING - 32, PADDING, 32, 32)
 end
 
 -- Made the first time a store is opened.
 local function CreateStoreWindow()
-    window = WINDOW_MANAGER:CreateTopLevelWindow(AT.name .. "Store")
+    window = CreateControlFromVirtual(AT.name .. "Store", GuiRoot, "AdvancedTrader_StoreWindow")
     Store.window = window
-    local width = zo_clamp(GuiRoot:GetWidth() - 60, MIN_WIDTH, MAX_WIDTH)
-    local height = zo_clamp(GuiRoot:GetHeight() - 130, MIN_HEIGHT, MAX_HEIGHT)
-    window:SetDimensions(width, height)
-    -- Up a little from the middle, for the keys at the bottom of the screen.
-    window:SetAnchor(CENTER, GuiRoot, CENTER, 0, -28)
-    window:SetMouseEnabled(true)
-    window:SetHidden(true)
-    local background = Widgets.Panel(window, COLORS.window, true)
-    background:SetAnchorFill(window)
+    window:SetDimensions(zo_clamp(GuiRoot:GetWidth() - 60, MIN_WIDTH, MAX_WIDTH),
+        zo_clamp(GuiRoot:GetHeight() - 130, MIN_HEIGHT, MAX_HEIGHT))
 
-    CreateTopBar(width)
-    local pageWidth, pageHeight = width - 2 * PADDING, height - TOP_BAR_HEIGHT - 2 * PADDING - 4
+    Widgets.FindParts(window, "PreviousGuild", "Guild", "NextGuild", "Gold", "Close")
+    Widgets.SetUpButton(window.previousGuild, function() Store.StepGuild(-1) end)
+    Widgets.SetUpDropdown(window.guild, Store.SelectGuild)
+    Widgets.SetUpButton(window.nextGuild, function() Store.StepGuild(1) end)
+    Widgets.SetUpButton(window.close, function() SCENE_MANAGER:HideCurrentScene() end)
     for _, page in ipairs(PAGES) do
-        local control = WINDOW_MANAGER:CreateControl(AT.name .. "StorePage" .. page.object, window, CT_CONTROL)
-        Widgets.Place(control, PADDING, TOP_BAR_HEIGHT + PADDING + 4, pageWidth, pageHeight)
-        control:SetHidden(true)
-        pages[page.key] = control
-        Store[page.object].Create(control, pageWidth, pageHeight)
+        tabs[page.key] = window:GetNamedChild("Tab" .. page.object)
+        Widgets.SetUpButton(tabs[page.key], function() Store.ShowPage(page.key) end)
+        pages[page.key] = window:GetNamedChild("Page" .. page.object)
+        Store[page.object].SetUp(pages[page.key])
     end
 
     scene:AddFragment(ZO_FadeSceneFragment:New(window))
@@ -338,7 +324,10 @@ end
 
 -- What the game calls when a store is opened and closed.
 function tradingHouse:OpenTradingHouse()
-    if not window then CreateStoreWindow() end
+    if not window then
+        PrepareOtherAddons()
+        CreateStoreWindow()
+    end
     Store.isOpen = true
     Store.guildId = nil -- which guilds there are is usually known a moment later, with OnReady
     Store.OpenRequests()

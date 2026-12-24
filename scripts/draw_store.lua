@@ -76,7 +76,9 @@ local function Draw(name)
     local function DrawControl(control)
         local l, t, r, b = control:GetRect()
         local height = b - t
-        local box = string.format("left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;opacity:%.2f;", l, t, r - l, height, control.alpha)
+        local alpha, holder = 1, control
+        while holder do alpha, holder = alpha * (holder.alpha or 1), holder.parent end
+        local box = string.format("left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;opacity:%.2f;", l, t, r - l, height, alpha)
         if control.controlType == CT_BACKDROP or control.center then
             Box(string.format("%sbackground:%s;border:1px solid %s", box, Css(control.center or { 0, 0, 0, 0 }),
                 Css(control.edge or { 0, 0, 0, 0 })))
@@ -128,6 +130,13 @@ Game.Answer()
 Store.ShowPage("sell")
 Game.Click(AdvancedTraderStorePageSell.items.rows[3])
 Draw("sell")
+AutoCategory = Game.MakeAutoCategory({
+    [ITEMTYPE_WEAPON] = { "Gear", 10 }, [ITEMTYPE_ARMOR] = { "Gear", 10 }, [ITEMTYPE_RACIAL_STYLE_MOTIF] = { "Motifs", 90 },
+    [ITEMTYPE_RECIPE] = { "Consumables", 80 }, [ITEMTYPE_MASTER_WRIT] = { "Consumables", 80 },
+})
+Game.Click(AdvancedTraderStorePageSellCategoriesChoice5)
+Draw("groups")
+AutoCategory = nil
 Store.ShowPage("listings")
 Draw("listings")
 Store.ShowPage("browse")

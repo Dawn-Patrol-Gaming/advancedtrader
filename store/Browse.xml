@@ -1,0 +1,354 @@
+<!-- The page for searching and buying: categories on top (made in Browse.lua, one per group the game has),
+     filters on the left, results in the middle, saved and recent searches on the right. -->
+<GuiXml>
+    <Controls>
+        <Control name="AdvancedTrader_ResultRow" inherits="AdvancedTrader_ItemRow" virtual="true">
+            <Controls>
+                <Label name="$(parent)Deal" inherits="AdvancedTrader_Cell">
+                    <Dimensions x="74"/>
+                    <Anchor point="RIGHT" offsetX="-16"/>
+                </Label>
+                <Label name="$(parent)Price" inherits="AdvancedTrader_PriceCell">
+                    <Dimensions x="96"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)Deal" relativePoint="LEFT" offsetX="-12"/>
+                </Label>
+                <Label name="$(parent)UnitPrice" inherits="AdvancedTrader_Cell">
+                    <Dimensions x="92"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)Price" relativePoint="LEFT" offsetX="-12"/>
+                </Label>
+                <Label name="$(parent)Time" inherits="AdvancedTrader_DimCell">
+                    <Dimensions x="78"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)UnitPrice" relativePoint="LEFT" offsetX="-12"/>
+                </Label>
+                <Label name="$(parent)Name" inherits="AdvancedTrader_ItemName">
+                    <Anchor point="TOPLEFT" offsetX="50" offsetY="3"/>
+                    <Anchor point="TOPRIGHT" relativeTo="$(parent)Time" relativePoint="TOPLEFT" offsetX="-12" offsetY="3"/>
+                </Label>
+                <Label name="$(parent)Note" inherits="AdvancedTrader_ItemNote">
+                    <Anchor point="TOPLEFT" offsetX="50" offsetY="23"/>
+                    <Anchor point="TOPRIGHT" relativeTo="$(parent)Time" relativePoint="TOPLEFT" offsetX="-12" offsetY="23"/>
+                </Label>
+            </Controls>
+        </Control>
+
+        <Control name="AdvancedTrader_SearchRow" inherits="AdvancedTrader_Row" virtual="true">
+            <Controls>
+                <Label name="$(parent)Label" inherits="AdvancedTrader_Text">
+                    <Anchor point="TOPLEFT" offsetX="8"/>
+                    <Anchor point="BOTTOMRIGHT" offsetX="-8"/>
+                </Label>
+            </Controls>
+        </Control>
+
+        <Control name="AdvancedTrader_CategoryButton" inherits="AdvancedTrader_Button" virtual="true">
+            <Dimensions y="54"/>
+            <Controls>
+                <Texture name="$(parent)Icon">
+                    <Dimensions x="38" y="38"/>
+                    <Anchor point="TOP"/>
+                </Texture>
+                <Label name="$(parent)Label" inherits="AdvancedTrader_Text" font="AdvancedTraderFontSmall" horizontalAlignment="CENTER">
+                    <Anchor point="TOPLEFT" offsetX="4" offsetY="34"/>
+                    <Anchor point="BOTTOMRIGHT" offsetX="-4" offsetY="-2"/>
+                </Label>
+            </Controls>
+        </Control>
+
+        <!-- Filters: a caption with something to set below it ("$(parent)Field"). Browse.lua stacks them, leaving
+             out what doesn't apply to the category. -->
+        <Label name="AdvancedTrader_FilterCaption" inherits="AdvancedTrader_SmallText" virtual="true">
+            <Dimensions x="244" y="18"/>
+            <Anchor point="TOPLEFT"/>
+        </Label>
+        <Control name="AdvancedTrader_Filter" virtual="true">
+            <Dimensions x="244" y="46"/>
+            <Anchor point="TOPLEFT" offsetX="12" offsetY="8"/>
+        </Control>
+        <Control name="AdvancedTrader_DropdownFilter" inherits="AdvancedTrader_Filter" virtual="true">
+            <Controls>
+                <Control name="$(parent)Field" inherits="ZO_ComboBox">
+                    <Anchor point="TOPLEFT" offsetY="18"/>
+                    <Anchor point="BOTTOMRIGHT"/>
+                </Control>
+            </Controls>
+        </Control>
+        <!-- Two number fields for the lowest and the highest value. -->
+        <Control name="AdvancedTrader_Range" virtual="true">
+            <Controls>
+                <Control name="$(parent)Low" inherits="AdvancedTrader_Field">
+                    <Anchor point="TOPLEFT"/>
+                    <Anchor point="BOTTOMRIGHT" relativePoint="BOTTOM" offsetX="-4"/>
+                    <Controls>
+                        <EditBox name="$(parent)Edit" inherits="AdvancedTrader_Edit" defaultText="from"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)High" inherits="AdvancedTrader_Field">
+                    <Anchor point="TOPLEFT" relativePoint="TOP" offsetX="4"/>
+                    <Anchor point="BOTTOMRIGHT"/>
+                    <Controls>
+                        <EditBox name="$(parent)Edit" inherits="AdvancedTrader_Edit" defaultText="to"/>
+                    </Controls>
+                </Control>
+            </Controls>
+        </Control>
+        <Control name="AdvancedTrader_RangeFilter" inherits="AdvancedTrader_Filter" virtual="true">
+            <Controls>
+                <Control name="$(parent)Field" inherits="AdvancedTrader_Range">
+                    <Anchor point="TOPLEFT" offsetY="18"/>
+                    <Anchor point="BOTTOMRIGHT"/>
+                </Control>
+            </Controls>
+        </Control>
+        <!-- Small buttons in a row, for a range of levels: a colored mark for a quality, an icon for a deal. -->
+        <Control name="AdvancedTrader_QualityButton" inherits="AdvancedTrader_Button" virtual="true">
+            <Dimensions x="45.6" y="28"/>
+            <Controls>
+                <Backdrop name="$(parent)Mark" edgeColor="00000000" layer="CONTROLS">
+                    <Edge edgeSize="1"/>
+                    <Anchor point="TOPLEFT" offsetX="6" offsetY="9"/>
+                    <Anchor point="BOTTOMRIGHT" offsetX="-6" offsetY="-9"/>
+                </Backdrop>
+            </Controls>
+        </Control>
+        <Control name="AdvancedTrader_DealButton" inherits="AdvancedTrader_Button" virtual="true">
+            <Dimensions x="37.33" y="28"/>
+            <Controls>
+                <Texture name="$(parent)Icon">
+                    <Dimensions x="26" y="26"/>
+                    <Anchor point="CENTER"/>
+                </Texture>
+            </Controls>
+        </Control>
+
+        <!-- The panel with the filters. -->
+        <Backdrop name="AdvancedTrader_FilterPanel" inherits="AdvancedTrader_Panel" virtual="true">
+            <Dimensions x="268"/>
+            <Controls>
+                <Control name="$(parent)Text" inherits="AdvancedTrader_Filter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Name"/>
+                        <Control name="$(parent)Field" inherits="AdvancedTrader_Field">
+                            <Anchor point="TOPLEFT" offsetY="18"/>
+                            <Anchor point="BOTTOMRIGHT"/>
+                            <Controls>
+                                <EditBox name="$(parent)Edit" inherits="AdvancedTrader_Edit" defaultText="Part of the name"/>
+                            </Controls>
+                        </Control>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Category" inherits="AdvancedTrader_DropdownFilter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Category"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Trait" inherits="AdvancedTrader_DropdownFilter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Trait"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Enchantment" inherits="AdvancedTrader_DropdownFilter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Enchantment"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Level" inherits="AdvancedTrader_Filter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Level"/>
+                        <Control name="$(parent)Field" inherits="AdvancedTrader_Range">
+                            <Anchor point="TOPLEFT" offsetY="18"/>
+                            <Anchor point="BOTTOMRIGHT" offsetX="-62"/>
+                        </Control>
+                        <!-- Switches between levels and champion points. -->
+                        <Control name="$(parent)Kind" inherits="AdvancedTrader_Button">
+                            <Dimensions x="54" y="28"/>
+                            <Anchor point="BOTTOMRIGHT"/>
+                            <Controls>
+                                <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText"/>
+                            </Controls>
+                        </Control>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Quality" inherits="AdvancedTrader_Filter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Quality"/>
+                        <Control name="$(parent)Field">
+                            <Anchor point="TOPLEFT" offsetY="18"/>
+                            <Anchor point="BOTTOMRIGHT"/>
+                            <Controls>
+                                <Control name="$(parent)1" inherits="AdvancedTrader_QualityButton">
+                                    <Anchor point="LEFT"/>
+                                </Control>
+                                <Control name="$(parent)2" inherits="AdvancedTrader_QualityButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)1" relativePoint="RIGHT" offsetX="4"/>
+                                </Control>
+                                <Control name="$(parent)3" inherits="AdvancedTrader_QualityButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)2" relativePoint="RIGHT" offsetX="4"/>
+                                </Control>
+                                <Control name="$(parent)4" inherits="AdvancedTrader_QualityButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)3" relativePoint="RIGHT" offsetX="4"/>
+                                </Control>
+                                <Control name="$(parent)5" inherits="AdvancedTrader_QualityButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)4" relativePoint="RIGHT" offsetX="4"/>
+                                </Control>
+                            </Controls>
+                        </Control>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Price" inherits="AdvancedTrader_RangeFilter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Price"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)UnitPrice" inherits="AdvancedTrader_RangeFilter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Price each"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Deal" inherits="AdvancedTrader_Filter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Deal"/>
+                        <Control name="$(parent)Field">
+                            <Anchor point="TOPLEFT" offsetY="18"/>
+                            <Anchor point="BOTTOMRIGHT"/>
+                            <Controls>
+                                <Control name="$(parent)1" inherits="AdvancedTrader_DealButton">
+                                    <Anchor point="LEFT"/>
+                                </Control>
+                                <Control name="$(parent)2" inherits="AdvancedTrader_DealButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)1" relativePoint="RIGHT" offsetX="4"/>
+                                </Control>
+                                <Control name="$(parent)3" inherits="AdvancedTrader_DealButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)2" relativePoint="RIGHT" offsetX="4"/>
+                                </Control>
+                                <Control name="$(parent)4" inherits="AdvancedTrader_DealButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)3" relativePoint="RIGHT" offsetX="4"/>
+                                </Control>
+                                <Control name="$(parent)5" inherits="AdvancedTrader_DealButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)4" relativePoint="RIGHT" offsetX="4"/>
+                                </Control>
+                                <Control name="$(parent)6" inherits="AdvancedTrader_DealButton">
+                                    <Anchor point="LEFT" relativeTo="$(parent)5" relativePoint="RIGHT" offsetX="4"/>
+                                </Control>
+                            </Controls>
+                        </Control>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Unknown" inherits="AdvancedTrader_DropdownFilter">
+                    <Controls>
+                        <Label name="$(parent)Caption" inherits="AdvancedTrader_FilterCaption" text="Show"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Reset" inherits="AdvancedTrader_Button">
+                    <Dimensions x="244" y="30"/>
+                    <Anchor point="BOTTOMLEFT" offsetX="12" offsetY="-10"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="Clear all filters"/>
+                    </Controls>
+                </Control>
+            </Controls>
+        </Backdrop>
+
+        <!-- The panel with the saved and the recent searches. -->
+        <Backdrop name="AdvancedTrader_SearchPanel" inherits="AdvancedTrader_Panel" virtual="true">
+            <Dimensions x="236"/>
+            <Controls>
+                <Label name="$(parent)SavedTitle" inherits="AdvancedTrader_BoldText" text="Saved searches">
+                    <Dimensions x="130" y="28"/>
+                    <Anchor point="TOPLEFT" offsetX="12" offsetY="8"/>
+                </Label>
+                <Control name="$(parent)Save" inherits="AdvancedTrader_Button">
+                    <Dimensions x="60" y="28"/>
+                    <Anchor point="TOPRIGHT" offsetX="-12" offsetY="8"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="Save"/>
+                    </Controls>
+                </Control>
+                <!-- Browse.lua sets the height, to share the space with the recent searches. -->
+                <Control name="$(parent)Saved" inherits="ZO_ScrollList">
+                    <Dimensions x="224" y="300"/>
+                    <Anchor point="TOPLEFT" offsetX="6" offsetY="42"/>
+                </Control>
+                <Label name="$(parent)SavedHint" inherits="AdvancedTrader_SmallText" maxLineCount="2" text="None yet. Set some filters and click Save.">
+                    <Dimensions x="208" y="44"/>
+                    <Anchor point="TOPLEFT" offsetX="14" offsetY="44"/>
+                </Label>
+                <Label name="$(parent)RecentTitle" inherits="AdvancedTrader_BoldText" text="Recent searches">
+                    <Dimensions x="200" y="28"/>
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)Saved" relativePoint="BOTTOMLEFT" offsetX="6" offsetY="8"/>
+                </Label>
+                <Control name="$(parent)Recent" inherits="ZO_ScrollList">
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)RecentTitle" relativePoint="BOTTOMLEFT" offsetX="-6" offsetY="4"/>
+                    <Anchor point="BOTTOMRIGHT" offsetX="-6" offsetY="-8"/>
+                </Control>
+            </Controls>
+        </Backdrop>
+
+        <Control name="AdvancedTrader_BrowsePage" virtual="true">
+            <Controls>
+                <!-- Above these two is room for the categories. -->
+                <Backdrop name="$(parent)Left" inherits="AdvancedTrader_FilterPanel">
+                    <Anchor point="TOPLEFT" offsetY="64"/>
+                    <Anchor point="BOTTOMLEFT"/>
+                </Backdrop>
+                <Backdrop name="$(parent)Right" inherits="AdvancedTrader_SearchPanel">
+                    <Anchor point="TOPRIGHT" offsetY="64"/>
+                    <Anchor point="BOTTOMRIGHT"/>
+                </Backdrop>
+
+                <!-- The types in the chosen category. -->
+                <Control name="$(parent)Types" inherits="AdvancedTrader_IconRow">
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)Left" relativePoint="TOPRIGHT" offsetX="10"/>
+                    <Anchor point="TOPRIGHT" relativeTo="$(parent)Right" relativePoint="TOPLEFT" offsetX="-10"/>
+                </Control>
+                <!-- The headings count from the right like the rows do, plus 16 for the scroll bar. -->
+                <Control name="$(parent)Header">
+                    <Dimensions y="26"/>
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)Types" relativePoint="BOTTOMLEFT" offsetY="2"/>
+                    <Anchor point="TOPRIGHT" relativeTo="$(parent)Types" relativePoint="BOTTOMRIGHT" offsetY="2"/>
+                    <Controls>
+                        <Label name="$(parent)Deal" inherits="AdvancedTrader_SortColumn" text="Deal">
+                            <Dimensions x="74"/>
+                            <Anchor point="TOPRIGHT" offsetX="-32"/>
+                        </Label>
+                        <Label name="$(parent)Price" inherits="AdvancedTrader_SortColumn" text="Price">
+                            <Dimensions x="96"/>
+                            <Anchor point="RIGHT" relativeTo="$(parent)Deal" relativePoint="LEFT" offsetX="-12"/>
+                        </Label>
+                        <Label name="$(parent)UnitPrice" inherits="AdvancedTrader_SortColumn" text="Price each">
+                            <Dimensions x="92"/>
+                            <Anchor point="RIGHT" relativeTo="$(parent)Price" relativePoint="LEFT" offsetX="-12"/>
+                        </Label>
+                        <Label name="$(parent)Time" inherits="AdvancedTrader_SortColumn" text="Time left">
+                            <Dimensions x="78"/>
+                            <Anchor point="RIGHT" relativeTo="$(parent)UnitPrice" relativePoint="LEFT" offsetX="-12"/>
+                        </Label>
+                        <Label name="$(parent)Name" inherits="AdvancedTrader_Column" text="Item">
+                            <Dimensions x="200"/>
+                            <Anchor point="TOPLEFT" offsetX="50"/>
+                        </Label>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)Results" inherits="ZO_ScrollList">
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)Header" relativePoint="BOTTOMLEFT"/>
+                    <Anchor point="BOTTOMRIGHT" relativeTo="$(parent)Right" relativePoint="BOTTOMLEFT" offsetX="-10" offsetY="-40"/>
+                </Control>
+                <Label name="$(parent)Empty" inherits="AdvancedTrader_EmptyText" text="Nothing here matches these filters" hidden="true">
+                    <Anchor point="TOPLEFT" relativeTo="$(parent)Results" relativePoint="TOPLEFT" offsetY="60"/>
+                    <Anchor point="TOPRIGHT" relativeTo="$(parent)Results" relativePoint="TOPRIGHT" offsetY="60"/>
+                </Label>
+                <Control name="$(parent)More" inherits="AdvancedTrader_Button">
+                    <Dimensions x="176" y="32"/>
+                    <Anchor point="BOTTOMRIGHT" relativeTo="$(parent)Right" relativePoint="BOTTOMLEFT" offsetX="-10"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="Show more results"/>
+                    </Controls>
+                </Control>
+                <Label name="$(parent)Status" inherits="AdvancedTrader_DimText">
+                    <Dimensions y="32"/>
+                    <Anchor point="BOTTOMLEFT" relativeTo="$(parent)Left" relativePoint="BOTTOMRIGHT" offsetX="14"/>
+                    <Anchor point="BOTTOMRIGHT" relativeTo="$(parent)More" relativePoint="BOTTOMLEFT" offsetX="-10"/>
+                </Label>
+            </Controls>
+        </Control>
+    </Controls>
+</GuiXml>
