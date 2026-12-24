@@ -5,8 +5,9 @@ window, with prices from **Tamriel Trade Centre** and **ESO-Hub**:
 
 - **Guild store window** (`store/`) with pages for buying, selling and your listings: filters for price,
   price each, level, quality, category, deal and what you don't know yet; saved and recent searches;
-  your last price and quantity for every item. At a banker it also lists straight from your bank. It is
-  used while AwesomeGuildStore is off.
+  your last price and quantity for every item. At a banker it also lists straight from your bank. A click
+  shows furniture, furnishing plans and other items in the game's preview, and the window stays as it was.
+  It is used while AwesomeGuildStore is off.
 - **Deal rating** on guild trader search results: margin (or profit) against AdvancedTrader's price,
   coloured from red (overpriced) to gold (buy it!).
 - **AwesomeGuildStore** deal range filter and "Deal Percent" sort order.
@@ -39,8 +40,10 @@ own database, adds the price files of TTC and ESO-Hub, and writes everything as 
 `AdvancedTraderData`. Every item's average, lowest and highest price is finished in there; the game only
 looks them up, and puts TTC's and ESO-Hub's numbers together itself only for an item that is missing.
 Their own addons can then be turned off in game. The client only reads the game's and the sites' files.
-Other players' names are not stored. Its Sales page shows every guild sale, or only your own, and exports what it
-shows to a CSV file for Excel and other spreadsheets.
+It keeps everything the history files hold: seller, buyer and enchantment of every sale, and the events of
+the guild roster, bank and other lists. The account names in there stay in the database on your computer.
+Its Sales page shows every guild sale, or only your own, and exports what it shows, account names
+included, to a CSV file for Excel and other spreadsheets.
 
 When a site's prices are more than 20 hours old, the client starts that site's own program, reads the
 new prices as soon as they are there, and closes the program again after a minute, or after five when
@@ -50,9 +53,11 @@ turned off on the Options page.
 
 TTC's prices are sorted by item name, which only the game knows. The client lists the items it can't
 name, AdvancedTrader looks them up a few at a time while you play, and the client reads the answers
-when the game saves them. Each item is asked for once. This part needs the game in English.
+when the game saves them. Each item is asked for once. This part needs the game in English. The Items page
+is the list of every item seen so far, and shows which ones still wait for a name.
 
-The Sales page lists every sale in your guilds: what, when, for how much and in which guild. Your own are
+The Sales page lists every sale in your guilds: what, when, for how much, in which guild, and who
+sold it to whom. Your own are
 in green, with what arrived by mail after the trader's 7% cut. It can be sorted, searched, and limited to a
 period, a guild or your own sales. Item names show up once the game has supplied them.
 

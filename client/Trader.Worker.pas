@@ -175,7 +175,7 @@ var
 begin
   if not FSalesChanged then
     Exit;
-  Changed := FData.StoreSaleNames(FItemFacts, GuildName, FFacts.GuildPlace);
+  Changed := FData.StoreNames(FItemFacts, GuildName, FFacts.GuildPlace);
   FStatusLock.Enter;
   try
     Inc(FStatus.SalesVersion);
@@ -183,7 +183,7 @@ begin
     FStatusLock.Leave;
   end;
   FSalesChanged := False;
-  FLog.Detail(Format('Sales page: %d name(s) new or changed', [Changed]));
+  FLog.Detail(Format('Sales and item list: %d item(s) or guild(s) new or changed', [Changed]));
 end;
 
 procedure TTraderWorker.PublishStatus(ABusy: Boolean; const ASummary: string);
@@ -328,7 +328,7 @@ var
   AddedKeys: TStringList;
   Guild: TGuildStatus;
   Since: Int64;
-  Outside: Integer;
+  Outside, Events: Integer;
   Key: string;
 begin
   AAdded := 0;
@@ -360,8 +360,9 @@ begin
       FLog.Warning(Format('%s: %d sale(s) lie outside the periods the file says it covers', [GuildName(History.GuildId), Outside]));
 
     Stored := FData.StoreSales(History, FFacts, AddedKeys, FItemFacts);
+    Events := FData.StoreEvents(History);
     AAdded := Stored.Added;
-    if (Stored.Added > 0) or (Stored.MarkedOwn > 0) then
+    if (Stored.Added > 0) or (Stored.MarkedOwn > 0) or (Stored.Completed > 0) or (Events > 0) then
       FSalesChanged := True;
     Since := DateTimeToUnix(Now, False) - PRICE_DAYS * SECONDS_PER_DAY;
 
@@ -383,6 +384,10 @@ begin
       Stored.AlreadyKnown, Guild.Holes, PRICE_DAYS]));
     if Stored.Added > 0 then
       FLog.Info(Format('%s: %.0n new sale(s), %d of them yours; %.0n stored', [Guild.Name, Stored.Added + 0.0, Stored.Own, Guild.Stored + 0.0]));
+    if Stored.Completed > 0 then
+      FLog.Info(Format('%s: %.0n stored sale(s) completed with seller, buyer and enchantment', [Guild.Name, Stored.Completed + 0.0]));
+    if Events > 0 then
+      FLog.Info(Format('%s: %.0n new event(s) from the guild''s roster, bank and other lists stored', [Guild.Name, Events + 0.0]));
     if Stored.MarkedOwn > 0 then
       FLog.Info(Format('%s: %d stored sale(s) recognized as yours', [Guild.Name, Stored.MarkedOwn]));
     Result := True;
@@ -513,11 +518,18 @@ begin
     if not Result then
       Exit; // the last price file stays; it is better than one without that site
     Content.Region := FFacts.Region;
-    Content.Market := BuildMarket(Prices, EsoHub, Ttc, FItemFacts, FData.SoldItemKeys);
+    Content.Market := BuildMarket(Prices, EsoHub, Ttc, FItemFacts, FData.SoldItemKeys, FData.WaitingItemKeys);
   finally
     Ttc.Free;
     EsoHub.Free;
   end;
+
+  if FData.StoreItems(FItemFacts, Content.Market.Keys) > 0 then
+  begin
+    FLog.Info(Format('Item list: %.0n item(s), %.0n of them without a name', [FData.ItemCount + 0.0, Length(FData.WaitingItemKeys) + 0.0]));
+    FSalesChanged := True;
+    PublishSales;
+  end; // if FData.StoreItems(FItemFacts, Content.Market.Keys) > 0 then
 
   if WritePriceFile(FLiveFolder, Content, Now) then
   begin
@@ -525,7 +537,7 @@ begin
       '%d extreme one(s) left out). The game loads them at the next login or /reloadui.', [Length(Content.Market.Items) + 0.0,
       Content.Market.FromEsoHub + 0.0, Content.Market.FromTtc + 0.0, Content.Market.FromGuilds + 0.0, Sales + 0.0, PRICE_DAYS, Dropped]));
     if Content.Market.Open > 0 then
-      FLog.Info(Format('%.0n item(s) have no name yet, which TTC''s prices and the Sales page need. The game will be asked for %.0n of them.',
+      FLog.Info(Format('%.0n question(s) about items without a name are open. The game will be asked %.0n of them at the next login or /reloadui.',
         [Content.Market.Open + 0.0, Length(Content.Market.Wanted) + 0.0]));
   end // if WritePriceFile(FLiveFolder, Content, Now) then
   else

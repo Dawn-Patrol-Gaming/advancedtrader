@@ -124,10 +124,9 @@ function Listings.SetUp(control)
             row.remove.SetEnabled(item.state == nil)
             row:SetAlpha(item.state and 0.45 or 1)
         end,
+        IsChosen = Store.WasPreviewed,
         OnEnter = function(row, item)
-            -- In the empty space after the names: beside the window it would cover the buttons.
-            Widgets.ShowItemTooltip(Store.window, item.link, item.stackCount,
-                row.time:GetLeft() - Store.window:GetLeft())
+            Widgets.ShowItemTooltip(row, item)
             Store.UpdateKeybinds()
         end,
         OnExit = function()
@@ -138,6 +137,7 @@ function Listings.SetUp(control)
             if mouseButton ~= MOUSE_BUTTON_INDEX_RIGHT then return end
             ClearMenu()
             AddMenuItem("Take down", function() Listings.Cancel(item) end)
+            Store.AddPreviewToMenu(item)
             AddMenuItem("See what others ask for it", function()
                 Store.ShowPage("browse")
                 Store.Browse.SearchForItem(item)
@@ -153,6 +153,10 @@ function Listings.Refresh()
     Store.RefreshListings(Store.guildId)
     UpdateItems()
     if not Store.GetListings(Store.guildId) or Store.guildId ~= GetSelectedTradingHouseGuildId() then Listings.Fetch() end
+end
+
+function Listings.OnPreviewChanged()
+    page.items.Refresh()
 end
 
 function Listings.Hide()

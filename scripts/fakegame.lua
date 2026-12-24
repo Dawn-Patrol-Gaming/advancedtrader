@@ -126,7 +126,7 @@ function Game.Wait(seconds)
             local name, update = entry[1], entry[2]
             if Game.updates[name] == update then
                 if update.once then Game.updates[name] = nil else update.at = update.at + update.interval end
-                update.callback()
+                update.callback(Game.clock * 1000)
             end
         end
     end
@@ -160,6 +160,14 @@ function GetItemLinkEnchantingRuneName(link) return Item(link).known end
 function GetItemLinkContainerCollectibleId(link) return Item(link).collectible or 0 end
 function IsCollectibleUnlocked(id) return Game.collectibles and Game.collectibles[id] == true end
 function CanItemLinkBeUsedToLearn() return false end
+function CanItemLinkBePreviewed(link) return Item(link).looks ~= nil end
+function GetNumItemLinkPreviewVariations(link) return Item(link).looks end
+function GetItemLinkPreviewVariationDisplayName(_, variation) return "look " .. variation end
+function GetNumItemLinkPreviewActions() return 0 end
+function PreviewItemLink(link, variation)
+    assert(not IsInteractionUsingInteractCamera(), "preview with the store's camera")
+    Game.preview = Item(link).name .. " " .. variation
+end
 function GetChampionPointsPlayerProgressionCap() return 160 end
 
 -- Bags: Game.bags[bagId][slotIndex] = { link, count, bound, locked }
@@ -224,6 +232,8 @@ function Game.CloseStore()
     ESO_STORE_SYSTEM.keyboardObject:CloseTradingHouse()
     listed = {}
 end
+-- Game.isBankLeftOpen: the bank still counts as open with nobody there.
+function IsBankOpen() return Game.interaction == INTERACTION_BANK or Game.isBankLeftOpen == true end
 function GetInteractionType() return Game.interaction or INTERACTION_NONE end
 function IsUnitGuildKiosk() return Game.isKiosk == true end
 -- The guilds you're in, in the order of the guild menu.
@@ -553,12 +563,12 @@ function Control:SetHeight(height) self.height = height end
 local FRACTIONS = { [TOPLEFT] = { 0, 0 }, [TOP] = { 0.5, 0 }, [TOPRIGHT] = { 1, 0 }, [LEFT] = { 0, 0.5 }, [CENTER] = { 0.5, 0.5 },
     [RIGHT] = { 1, 0.5 }, [BOTTOMLEFT] = { 0, 1 }, [BOTTOM] = { 0.5, 1 }, [BOTTOMRIGHT] = { 1, 1 } }
 -- Where a control is: left, top, right, bottom.
-function Control:GetRect()
+local function GetRect(self)
     if self.rect then return unpack(self.rect) end
     assert(#self.anchors > 0, "no anchor: " .. tostring(self.controlName or self.text))
     local points = {}
     for i, anchor in ipairs(self.anchors) do
-        local left, top, right, bottom = anchor[2]:GetRect()
+        local left, top, right, bottom = GetRect(anchor[2])
         local target = FRACTIONS[anchor[3]]
         points[i] = { FRACTIONS[anchor[1]], left + (right - left) * target[1] + anchor[4], top + (bottom - top) * target[2] + anchor[5] }
     end
@@ -571,7 +581,26 @@ function Control:GetRect()
     local left, top = points[1][2] - width * points[1][1][1], points[1][3] - height * points[1][1][2]
     return left, top, left + width, top + height
 end
+-- In the game, a control that's measured while its window is being arranged stays where it was at that moment. So a
+-- handler that runs during that may only measure its own control. Game.arranging: the control whose handler runs.
+function Control:GetRect()
+    if Game.arranging and self ~= Game.arranging then
+        error("measured while the window is being arranged: " .. tostring(self.controlName), 3)
+    end
+    return GetRect(self)
+end
+function Game.Arrange()
+    for _, control in ipairs(Game.controls) do
+        for _, name in ipairs({ "OnRectChanged", "OnRectWidthChanged", "OnRectHeightChanged" }) do
+            Game.arranging = control
+            if control.handlers[name] then control.handlers[name](control) end
+        end
+    end
+    Game.arranging = nil
+end
 function Control:GetLeft() return (self:GetRect()) end
+function Control:GetTop() return (select(2, self:GetRect())) end
+function Control:GetRight() return (select(3, self:GetRect())) end
 function Control:GetWidth() local left, _, right = self:GetRect() return right - left end
 function Control:GetHeight() local _, top, _, bottom = self:GetRect() return bottom - top end
 function Control:SetText(text)
@@ -623,13 +652,18 @@ GuiRoot = Game.NewControl(nil, nil, CT_CONTROL)
 GuiRoot.rect = { 0, 0, 1920, 1080 }
 WINDOW_MANAGER = {}
 function WINDOW_MANAGER:CreateControl(name, parent, controlType) return Game.NewControl(name, parent, controlType) end
+function WINDOW_MANAGER:SetMouseCursor(cursor) Game.cursor = cursor end
 function WINDOW_MANAGER:CreateTopLevelWindow(name) return Game.NewControl(name, GuiRoot, CT_TOPLEVELCONTROL) end
 function ZO_PostHookHandler(control, name, callback)
     local original = control:GetHandler(name)
     control:SetHandler(name, original and function(...) original(...) callback(...) end or callback)
 end
 function ZO_PostHook() end
-function ZO_PreHook() end
+function ZO_PreHook(name, hook)
+    if type(name) ~= "string" then return end
+    local original = _G[name]
+    rawset(_G, name, function(...) if not hook(...) then return original(...) end end)
+end
 
 local ComboBox = {}
 ComboBox.__index = ComboBox
@@ -681,6 +715,8 @@ local ATTRIBUTES = {
         name = function() end, inherits = function() end, virtual = function() end,
         hidden = function(control, value) control:SetHidden(Bool(value)) end,
         mouseEnabled = function(control, value) control:SetMouseEnabled(Bool(value)) end,
+        movable = function(control, value) control.movable = Bool(value) end,
+        clampedToScreen = function(_, value) Bool(value) end,
     },
     Backdrop = {
         centerColor = function(control, value) control:SetCenterColor(Hex(value)) end,
@@ -890,11 +926,20 @@ function ZO_ScrollList_Commit(list)
 end
 function ZO_ScrollList_ResetToTop() end
 
-function InitializeTooltip(tooltip) tooltip.shown = true end
+function InitializeTooltip(tooltip, owner, point, x, _, ownerPoint)
+    tooltip.shown, tooltip.anchor = true, { owner, point, x, ownerPoint }
+end
 function SetTooltipText(tooltip, text) tooltip.text = text end
 function ClearTooltip(tooltip) tooltip.shown = false end
 InformationTooltip = {}
-ItemTooltip = { SetLink = function(self, link) self.link = link end }
+ItemTooltip = { SetLink = function(self, link) self.link = link end,
+    SetBagItem = function(self, bagId, slotIndex) self.link = Game.bags[bagId][slotIndex].link end,
+    HideComparativeTooltips = function(self) self.compared = false end,
+    ShowComparativeTooltips = function(self) self.compared = true end }
+ComparativeTooltip1, ComparativeTooltip2 = {}, {}
+function ZO_PlayShowAnimationOnComparisonTooltip() end
+function ZO_PlayHideAnimationOnComparisonTooltip() end
+function ZO_Tooltips_SetupDynamicTooltipAnchors(_, _, _, _, isPlaceKept) assert(isPlaceKept) end
 function ClearMenu() Game.menu = {} end
 function AddMenuItem(text, callback) table.insert(Game.menu, { text, callback }) end
 function ShowMenu() end
@@ -941,7 +986,12 @@ function Scene:AddFragmentGroup() end
 function Scene:RegisterCallback(_, callback) self.callback = callback end
 function Scene:IsShowing() return self.showing == true end
 function Scene:Show() self.showing = true self.callback(nil, SCENE_SHOWING) Game.window():SetHidden(false) end
-function Scene:Hide() self.showing = false self.callback(nil, SCENE_HIDING) self:OnSceneHidden() end
+function Scene:Hide()
+    self.showing = false
+    self.callback(nil, SCENE_HIDING)
+    if Game.preview then ITEM_PREVIEW_KEYBOARD:EndCurrentPreview() end
+    self:OnSceneHidden()
+end
 function Scene:OnSceneHidden() EndInteraction(INTERACTION_TRADINGHOUSE) end
 function Game.window() return AdvancedTrader.Store.window end
 ZO_InteractScene = { OnSceneHidden = Scene.OnSceneHidden, New = function(_, _, _, info)
@@ -953,6 +1003,76 @@ SCENE_MANAGER = { Hide = function()
     if ESO_STORE_SYSTEM.keyboardRootScene:IsShowing() then ESO_STORE_SYSTEM.keyboardRootScene:Hide() end
 end }
 SCENE_MANAGER.RequestShowLeaderBaseScene = SCENE_MANAGER.Hide
+
+-- Item preview: the part of ITEM_PREVIEW_KEYBOARD that works in a store. Game.preview: what's shown, and which look.
+-- The camera belongs to the conversation; a new one starts with the store's.
+function IsInteractionUsingInteractCamera() return Game.isPreviewCamera ~= Game.interaction or Game.interaction == nil end
+local function Class()
+    local class = {}
+    class.__index = class
+    function class:Subclass() return setmetatable(Class(), { __index = self }) end
+    function class:New() return setmetatable({}, self) end
+    return class
+end
+ZO_ItemPreviewType = Class()
+ZO_ItemPreviewOptionsFragment = { New = function(_, options) return { options = options } end }
+ZO_NormalizedPointFragment = { New = function(_, GetPoint, Run)
+    return { UpdateTarget = function() Run(GetPoint()) end }
+end }
+function SetFrameLocalPlayerTarget(x, y) Game.previewCenter = { x, y } end
+ITEM_PREVIEW_KEYBOARD = { previewTypeObjects = {} }
+function ITEM_PREVIEW_KEYBOARD:SetHorizontalPaddings(left, right) Game.previewPaddings = { left, right } end
+function ITEM_PREVIEW_KEYBOARD:SetDynamicFramingConsumedSpace(width) Game.previewUsedWidth = width end
+function ITEM_PREVIEW_KEYBOARD:SetInteractionCameraPreviewEnabled(enabled, target, framing, options)
+    assert(ESO_STORE_SYSTEM.keyboardRootScene:IsShowing() and target and framing and options)
+    if enabled ~= IsInteractionUsingInteractCamera() then return end
+    if enabled then
+        Game.isPreviewCamera = Game.interaction
+        target.UpdateTarget()
+        self:SetHorizontalPaddings(options.options.paddingLeft, options.options.paddingRight)
+        self:SetDynamicFramingConsumedSpace(options.options.dynamicFramingConsumedWidth)
+    else
+        self:EndCurrentPreview()
+    end
+end
+function ITEM_PREVIEW_KEYBOARD:EndCurrentPreview()
+    self:ClearPreviewCollection()
+    Game.preview, Game.isPreviewCamera = nil, nil
+end
+function ITEM_PREVIEW_KEYBOARD:ClearPreviewCollection()
+    if self.current then self.current:ResetStaticParameters() end
+    self.current = nil
+end
+function ITEM_PREVIEW_KEYBOARD:SharedPreviewSetup(previewType, ...)
+    self.current = self.previewTypeObjects[previewType]
+    self.current:SetStaticParameters(...)
+    assert(self.current:HasStaticParameters(...))
+    self.current:Apply(1)
+    assert(self.current:GetVariationName(self.current:GetNumVariations()) and self.current:GetNumActions(1))
+end
+
+-- Who gets Escape and the keys of other menus before the window closes.
+MAIN_MENU_MANAGER = {}
+function MAIN_MENU_MANAGER:HasBlockingScene() return self.name ~= nil end
+function MAIN_MENU_MANAGER:GetBlockingSceneName() return self.name end
+function MAIN_MENU_MANAGER:SetBlockingScene(name, callback)
+    assert(self.name == nil and name)
+    self.name, self.callback = name, callback
+end
+function MAIN_MENU_MANAGER:HasBlockingSceneNextScene() return self.next and self.next ~= "base" end
+function MAIN_MENU_MANAGER:CancelBlockingSceneNextScene() self.next = nil end
+function MAIN_MENU_MANAGER:ClearBlockingScene(callback)
+    assert(callback == self.callback)
+    local nextScene = self.next
+    self.name, self.callback, self.next = nil, nil, nil
+    if nextScene then SCENE_MANAGER:Hide() end
+end
+function Game.LeaveTo(nextScene) -- "base" with Escape
+    if not MAIN_MENU_MANAGER:HasBlockingScene() then return SCENE_MANAGER:Hide() end
+    MAIN_MENU_MANAGER.next = nextScene
+    MAIN_MENU_MANAGER.callback()
+end
+
 ESO_STORE_SYSTEM = {}
 SYSTEMS = { GetSystem = function() return ESO_STORE_SYSTEM end }
 local onTalk = {}
@@ -991,6 +1111,7 @@ function SelectChatterOption(i)
     end, 200)
 end
 function EndInteraction(interactionType)
+    if interactionType == INTERACTION_BANK then Game.isBankLeftOpen = false end
     if Game.interaction ~= interactionType then return end
     table.insert(Game.log, "ended " .. (interactionType == INTERACTION_BANK and "bank" or "store"))
     CloseOpenOne()
@@ -1026,6 +1147,9 @@ function Game.Login(saved, options)
     Game.events, Game.updates, Game.chat, Game.log = {}, {}, {}, {}
     Game.interaction, pending, Game.cooldown, Game.selected, listed = nil, nil, 0, nil, {}
     Game.chatter, onTalk = {}, {}
+    Game.preview, Game.isPreviewCamera, ITEM_PREVIEW_KEYBOARD.previewTypeObjects = nil, nil, {}
+    MAIN_MENU_MANAGER.name, MAIN_MENU_MANAGER.callback, MAIN_MENU_MANAGER.next = nil, nil, nil
+    rawset(_G, "ReloadUI", function(name) table.insert(Game.log, "reload " .. name .. (IsBankOpen() and " with the bank open" or "")) end)
     for _, control in ipairs(Game.controls) do if control.controlName then rawset(_G, control.controlName, nil) end end
     Game.fonts, Game.templates = {}, {}
     Game.controls, ESO_STORE_SYSTEM.keyboardObject, ESO_STORE_SYSTEM.keyboardRootScene = {}, nil, nil

@@ -215,6 +215,16 @@ begin
     CheckNumber('all sales inside ranges', History.CountSalesOutsideRanges, 0);
     CheckNumber('hidden roster event', History.Summary[hcRoster].Hidden, 1);
     CheckNumber('alliance war event', History.Summary[hcAllianceWar].Visible, 1);
+    CheckText('buyer', History.Sales[0].Buyer, 'Buyer');
+    CheckNumber('  numbers of both', History.Sales[0].SellerNumber * 100 + History.Sales[0].BuyerNumber, 1112);
+    CheckText('enchantment', Format('%d %d %d', [History.Sales[0].EnchantmentId, History.Sales[0].EnchantmentSubtype,
+      History.Sales[0].EnchantmentLevel]), '45870 359 50');
+    CheckNumber('other events, hidden ones left out', Length(History.Events), 4);
+    CheckText('  roster', Format('%s %d %s %d', [History.Events[0].Account, History.Events[0].AccountNumber, CATEGORY_NAMES[History.Events[0].Category],
+      History.Events[0].Rank]), 'Someone 1 roster 3');
+    CheckText('  bank item', History.Events[1].ItemKey + ' ' + IntToStr(History.Events[1].Quantity), '1370:0:1 5');
+    CheckNumber('  bank gold', History.Events[2].Amount, 10000);
+    CheckText('  alliance war', Format('%d %d', [History.Events[3].KeepId, History.Events[3].CampaignId]), '8 102');
 
     // A half-written file, cut at every possible place: always a clean error, or all sales when only the end is missing.
     Understood := 0;
@@ -460,7 +470,11 @@ begin
     Check('item in the file', Text.Contains(#10'p["900:30:1"]="Pg1000-900-1100s9Ga1000s9"'#10));
 
     Market := BuildMarket(Guild, Hub, nil, Facts);
-    Check('without TTC nothing is asked', (Length(Market.Wanted) = 0) and (Length(Market.Writs) = 0) and (Market.FromEsoHub = 7));
+    Check('without TTC no writ prices', (Length(Market.Writs) = 0) and (Market.FromEsoHub = 7));
+    CheckText('  names are asked for all the same', string.Join(' ', Market.Wanted), '900:30:1 501:363:50');
+    CheckNumber('  every item is handed to the item list', Length(Market.Keys), 8);
+    Market := BuildMarket(nil, nil, nil, Facts, ['501:363:50'], ['77:1:1', '501:363:50', '71198:30:1']);
+    CheckText('items waiting on the list come last', string.Join(' ', Market.Wanted), '501:363:50 77:1:1');
     Market := BuildMarket(Guild, nil, nil, Facts);
     CheckNumber('own guilds alone', Length(Market.Items), 2);
   finally
@@ -522,11 +536,25 @@ var
   GuildName: TFunc<Int64, string>;
   GuildPlace: TFunc<Int64, Integer>;
   FirstGuild: Int64;
+  Count, Waiting: Integer;
 
-  procedure AddSale(ASoldAt: TDateTime; const AItemKey: string; AQuantity, APrice, AGuildId, AOwn: Integer);
+  procedure AddSale(ASoldAt: TDateTime; const AItemKey: string; AQuantity, APrice, AGuildId, AOwn: Integer; const ABuyer: string = 'Buyer.One');
   begin
-    Data.UniConnection.ExecSQL(Format('INSERT INTO sales VALUES (''4000'', %d, %d, %d, 1, ''%s'', %d, %d, 0, %d)', [APrice, AGuildId,
-      DateTimeToUnix(ASoldAt, False), AItemKey, AQuantity, APrice, AOwn]));
+    Data.UniConnection.ExecSQL(Format('INSERT INTO sales (server, event_id, guild_id, sale_time, item_id, item_key, quantity, price, tax, own, ' +
+      'seller, buyer) VALUES (''4000'', %d, %d, %d, 1, ''%s'', %d, %d, 0, %d, ''Seller%d'', ''%s'')', [APrice, AGuildId,
+      DateTimeToUnix(ASoldAt, False), AItemKey, AQuantity, APrice, AOwn, AGuildId, ABuyer]));
+  end;
+
+  function Items(const ASearch: string; AOnlyUnnamed: Boolean; const ASortField: string; ADescending: Boolean): string;
+  begin
+    Result := '';
+    Page.ShowItems(ASearch, AOnlyUnnamed, ASortField, ADescending);
+    while not Page.UniQueryItems.Eof do
+    begin
+      Result := Result + Page.FieldItemId.AsString + ' ';
+      Page.UniQueryItems.Next;
+    end; // while not Page.UniQueryItems.Eof do
+    Page.UniQueryItems.First;
   end;
 
   function Shown(const ASortField: string; ADescending: Boolean): string;
@@ -576,9 +604,9 @@ begin
     AddSale(Today - 0.5, '1:30:1', 200, 2500, 1, 1);
     AddSale(Today - 1, '2:30:1', 1, 100, 2, 1);
     AddSale(Today - 10, '3:30:1', 200, 143, 1, 1);
-    AddSale(Today - 100, '1:30:1', 1, 8000, 2, 0);
-    CheckNumber('names stored', Data.StoreSaleNames(Facts, GuildName, GuildPlace), 5);
-    CheckNumber('  and only when they change', Data.StoreSaleNames(Facts, GuildName, GuildPlace), 0);
+    AddSale(Today - 100, '1:30:1', 1, 8000, 2, 0, 'Buyer-Two');
+    CheckNumber('names stored', Data.StoreNames(Facts, GuildName, GuildPlace), 5);
+    CheckNumber('  and only when they change', Data.StoreNames(Facts, GuildName, GuildPlace), 0);
     CheckText('sold items, own first', string.Join(' ', Data.SoldItemKeys), '1:30:1 2:30:1 3:30:1');
 
     CheckText('newest first', Shown('sold_at', True), '2500 100 143 8000 ');
@@ -631,6 +659,15 @@ begin
     Filter.Search := 'knight''s 50% & sword:';
     CheckText('search with signs that mean something in SQL', Shown('sold_at', True), '100 ');
     CheckNumber('  totals', Page.Totals(Filter).Price, 100);
+    Filter.Search := 'buyer-two';
+    CheckText('search for a buyer', Shown('sold_at', True), '8000 ');
+    Filter.Search := '@SELLER1 maple';
+    CheckText('search for a seller and an item', Shown('sold_at', True), '2500 ');
+    CheckNumber('  totals', Page.Totals(Filter).Price, 2500);
+    CheckText('  shown as an account', Page.FieldSeller.DisplayText + ' ' + Page.FieldBuyer.DisplayText, '@Seller1 @Buyer.One');
+    Filter.Search := '';
+    CheckText('by buyer', Shown('buyer', False), '8000 2500 100 143 ');
+    CheckText('by seller', Shown('seller', True), '100 8000 2500 143 ');
     Filter.Search := '%';
     CheckText('  a percent sign is just that', Shown('sold_at', True), '100 ');
 
@@ -638,7 +675,7 @@ begin
     CheckText('guilds in the order of the game''s menu', Guilds.CommaText, 'I''Beta,alpha');
     CheckNumber('  with their id', NativeInt(Guilds.Objects[0]), 1);
     FirstGuild := 2;
-    CheckNumber('  another order is stored', Data.StoreSaleNames(Facts, GuildName, GuildPlace), 2);
+    CheckNumber('  another order is stored', Data.StoreNames(Facts, GuildName, GuildPlace), 2);
     Guilds.Clear;
     Page.ListGuilds(Guilds);
     CheckText('  and shown', Guilds.CommaText, 'alpha,I''Beta');
@@ -647,12 +684,39 @@ begin
     Filter.Search := '';
     Page.ShowSales(Filter, 'sold_at', True);
     AddSale(Today, '4:30:1', 1, 7, 1, 0);
-    CheckNumber('writing while the page is open', Data.StoreSaleNames(Facts, GuildName, GuildPlace), 1);
+    CheckNumber('writing while the page is open', Data.StoreNames(Facts, GuildName, GuildPlace), 1);
     CheckText('  shown the next time', Shown('sold_at', True), '7 2500 100 143 8000 ');
     CheckText('  item without a name', Page.FieldItemName.DisplayText, 'Item 4 (no name yet)');
 
+    // The item list
+    CheckText('items: most sold first', Items('', False, 'sales', True), '1 4 2 3 ');
+    CheckText('  sales', Page.FieldSales.DisplayText + ' ' + Page.FieldLastSoldAt.DisplayText, '2 ' + Page.FieldLastSoldAt.DisplayText);
+    CheckText('  state', Page.FieldStateName.DisplayText, 'Named');
+    CheckText('  without a name', Items('', True, 'item_name', False), '4 ');
+    CheckText('    state', Page.FieldStateName.DisplayText, 'Waiting for the game');
+    Page.CountItems('', False, Count, Waiting);
+    CheckNumber('  count', Count, 4);
+    CheckNumber('  waiting', Waiting, 1);
+    CheckText('  search', Items('rough', False, 'item_name', False), '1 3 ');
+    CheckText('  queue for the game', string.Join(' ', Data.WaitingItemKeys), '4:30:1');
+    CheckNumber('items of a site: added once', Data.StoreItems(Facts, ['7:363:50', '1:30:1', '7:363:50']), 1);
+    CheckNumber('  and kept when the site drops them', Data.StoreItems(Facts, nil), 0);
+    CheckText('  in the queue too', string.Join(' ', Data.WaitingItemKeys), '4:30:1 7:363:50');
+    Facts.AddAnswer('7:363:50;5;1;18;2;4;210;Odd Hat', IsNew);
+    Facts.AddAnswer('8:30:1;0;0;0;0;0;0;', IsNew);
+    CheckNumber('  named, and one the game does not know', Data.StoreItems(Facts, ['8:30:1']), 2);
+    CheckText('  no longer in the queue', string.Join(' ', Data.WaitingItemKeys), '4:30:1');
+    Items('hat', False, 'level_name', True);
+    CheckText('  level and quality', Page.FieldLevelName.DisplayText + ' ' + Page.FieldListQualityName.DisplayText, 'CP 160 Epic');
+    CheckText('  never sold', Page.FieldLastSoldAt.DisplayText, '');
+    CheckText('  by state', Items('', True, 'state_name', True), '8 4 ');
+    CheckText('    unknown', Page.FieldStateName.DisplayText, 'Unknown to the game');
+    Data.OpenDatabase(FileName);
+    CheckNumber('  all there after opening again', Data.StoreItems(Facts, nil), 0);
+    CheckNumber('    number', Data.ItemCount, 6);
+
     // Export: what the page shows, in its order.
-    Data.UniConnection.ExecSQL('UPDATE item_names SET name = ''Röugh, "Red" Maple'' WHERE item_key = ''4:30:1''');
+    Data.UniConnection.ExecSQL('UPDATE items SET name = ''Röugh, "Red" Maple'' WHERE item_key = ''4:30:1''');
     ExportName := TPath.Combine(AFolder, 'page\sales.csv');
     Page.ShowSales(Filter, 'sold_at', True);
     Page.UniQuerySales.Next;
@@ -660,9 +724,9 @@ begin
     CheckNumber('  the grid stays where it was', Page.FieldPrice.AsLargeInt, 2500);
     CheckText('  marked as UTF-8', IntToHex(TFile.ReadAllBytes(ExportName)[0]) + IntToHex(TFile.ReadAllBytes(ExportName)[1]), 'EFBB');
     Lines := TFile.ReadAllLines(ExportName, TEncoding.UTF8);
-    CheckText('  headings', Lines[0], 'Sold,Item,Quality,Quantity,Price,Price per unit,Received,Guild,My sale');
-    CheckText('  comma, quotes and umlaut in a name', Lines[1], '2026-12-23 18:00:00,"Röugh, ""Red"" Maple",,1,7,7,,I''Beta,No');
-    CheckText('  an own sale', Lines[2], '2026-12-23 06:00:00,Rough Maple,Normal,200,2500,12.5,2325,I''Beta,Yes');
+    CheckText('  headings', Lines[0], 'Sold,Item,Quality,Quantity,Price,Price per unit,Received,Guild,Seller,Buyer,My sale');
+    CheckText('  comma, quotes and umlaut in a name', Lines[1], '2026-12-23 18:00:00,"Röugh, ""Red"" Maple",,1,7,7,,I''Beta,Seller1,Buyer.One,No');
+    CheckText('  an own sale', Lines[2], '2026-12-23 06:00:00,Rough Maple,Normal,200,2500,12.5,2325,I''Beta,Seller1,Buyer.One,Yes');
     CheckNumber('  a line for each', Length(Lines), 6);
     Filter.OnlyOwn := True;
     Page.ShowSales(Filter, 'price', False);
@@ -691,6 +755,7 @@ var
   Answers: TStringList;
   Unread: Integer;
   Content: TPriceFileContent;
+  Column: string;
 begin
   Now64 := DateTimeToUnix(Now, False);
   FileName := TPath.Combine(AFolder, '4000_1_1_610555.dat');
@@ -722,13 +787,27 @@ begin
     CheckNumber('after reopening: nothing new', Stored.Added, 0);
     CheckNumber('  own mark kept', Stored.MarkedOwn, 0);
 
-    // A database of the first version has neither the game's answers nor the names for the Sales page.
+    CheckNumber('other events stored', Data.StoreEvents(History), 4);
+    CheckNumber('  and only once', Data.StoreEvents(History), 0);
+
+    // A database of the first version has neither the game's answers nor names, and only the numbers of a sale.
+    for Column in ['event_type', 'seller_number', 'seller', 'buyer_number', 'buyer', 'enchantment_id', 'enchantment_subtype', 'enchantment_level'] do
+      Data.UniConnection.ExecSQL('ALTER TABLE sales DROP COLUMN ' + Column);
+    Data.UniConnection.ExecSQL('DROP TABLE guild_events');
+    Data.UniConnection.ExecSQL('DROP TABLE items');
     Data.UniConnection.ExecSQL('DROP TABLE item_facts');
-    Data.UniConnection.ExecSQL('DROP TABLE item_names');
     Data.UniConnection.ExecSQL('DROP TABLE guild_names');
     Data.UniConnection.ExecSQL('PRAGMA user_version = 1');
     Data.OpenDatabase(TPath.Combine(AFolder, 'db\sales.db'));
     CheckNumber('first version database: sales kept', Data.CountGuildSales('4000', 610555), 4);
+    Stored := Data.StoreSales(History, Facts);
+    CheckNumber('  completed from the game''s file', Stored.Completed, 4);
+    CheckNumber('  nothing added', Stored.Added, 0);
+    CheckNumber('  done once', Data.StoreSales(History, Facts).Completed, 0);
+    CheckNumber('  events', Data.StoreEvents(History), 4);
+    Data.UniQueryGuildCount.SQL.Text := 'SELECT COUNT(*) FROM sales WHERE seller = ''Zoë'' AND buyer = ''Buyer'' AND buyer_number = 12 ' +
+      'AND enchantment_id = 45870 AND :server <> '''' AND :guild_id > 0';
+    CheckNumber('  with names and enchantment', Data.CountGuildSales('4000', 610555), 1);
     ItemFacts := TItemFacts.Create;
     Answers := TStringList.Create;
     try
@@ -740,7 +819,7 @@ begin
       ItemFacts := TItemFacts.Create;
       Data.LoadItemFacts(ItemFacts);
       CheckNumber('answers loaded', ItemFacts.Items.Count + ItemFacts.Writs.Count, 2);
-      Check('names for the Sales page after the upgrade', Data.StoreSaleNames(ItemFacts,
+      Check('names for the Sales page after the upgrade', Data.StoreNames(ItemFacts,
         function(AGuildId: Int64): string
         begin
           Result := 'Guild';
@@ -1248,6 +1327,7 @@ begin
         CheckText('nothing left over in ' + TPath.GetFileName(FileName), History.TrailingProblem, '');
         CheckNumber('sales outside ranges', History.CountSalesOutsideRanges, 0);
         CheckNumber('all stored', Stored.Added, Length(History.Sales));
+        CheckNumber('all other events stored', Data.StoreEvents(History), Length(History.Events));
       finally
         History.Free;
       end;
@@ -1280,6 +1360,11 @@ begin
       Writeln('  TTC: ', Ttc.Prices.Count, ' prices after ', TThread.GetTickCount64 - Started, ' ms');
       Content.Region := Facts.Region;
       Content.Market := BuildMarket(Prices, EsoHub, Ttc, ItemFacts);
+      Started := TThread.GetTickCount64;
+      Writeln('  item list: ', Data.StoreItems(ItemFacts, Content.Market.Keys), ' item(s) stored after ', TThread.GetTickCount64 - Started, ' ms');
+      Started := TThread.GetTickCount64;
+      CheckNumber('item list: nothing to do the second time', Data.StoreItems(ItemFacts, Content.Market.Keys), 0);
+      Writeln('    which took ', TThread.GetTickCount64 - Started, ' ms');
       WritePriceFile(TPath.Combine(AFolder, 'real'), Content, Now);
       Writeln(Format('  %d items (%d ESO-Hub, %d TTC, %d guilds), %d writ prices, %d open questions; written after %d ms to %s',
         [Length(Content.Market.Items), Content.Market.FromEsoHub, Content.Market.FromTtc, Content.Market.FromGuilds, Length(Content.Market.Writs),

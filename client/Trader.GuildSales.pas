@@ -19,7 +19,7 @@ type
     Since: TDateTime; // local time; 0: no limit
     GuildId: Int64; // 0: all guilds
     OnlyOwn: Boolean;
-    Search: string; // words that all have to be in the item name, in any order
+    Search: string; // words that all have to be in the item name or the seller's or buyer's account, in any order
   end;
 
   TSalesTotals = record

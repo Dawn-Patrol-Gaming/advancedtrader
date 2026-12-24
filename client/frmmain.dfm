@@ -3,7 +3,7 @@ object FormMain: TFormMain
   Top = 0
   Caption = 'AdvancedTrader Client'
   ClientHeight = 481
-  ClientWidth = 1000
+  ClientWidth = 1180
   Color = clBtnFace
   Constraints.MinHeight = 360
   Constraints.MinWidth = 760
@@ -144,7 +144,7 @@ object FormMain: TFormMain
           Width = 180
           Height = 23
           TabOrder = 3
-          TextHint = 'Search item name'
+          TextHint = 'Search item, seller or buyer'
           OnChange = SalesFilterChange
         end
         object ButtonExport: TButton
@@ -227,9 +227,132 @@ object FormMain: TFormMain
             FieldName = 'guild_name'
             Title.Caption = 'Guild'
             Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'seller'
+            Title.Caption = 'Seller'
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'buyer'
+            Title.Caption = 'Buyer'
+            Visible = True
           end>
       end
       object PanelSalesTotal: TPanel
+        Left = 0
+        Top = 403
+        Width = 992
+        Height = 29
+        Align = alBottom
+        Alignment = taLeftJustify
+        BevelOuter = bvNone
+        BorderWidth = 8
+        TabOrder = 2
+      end
+    end
+    object TabSheetItems: TTabSheet
+      Caption = 'Items'
+      ImageIndex = 4
+      OnResize = TabSheetItemsResize
+      object PanelItemsFilter: TPanel
+        Left = 0
+        Top = 0
+        Width = 992
+        Height = 39
+        Align = alTop
+        BevelOuter = bvNone
+        TabOrder = 0
+        object EditItemSearch: TEdit
+          Left = 8
+          Top = 8
+          Width = 307
+          Height = 23
+          TabOrder = 0
+          TextHint = 'Search item name'
+          OnChange = ItemsFilterChange
+        end
+        object CheckBoxOnlyUnnamed: TCheckBox
+          Left = 325
+          Top = 11
+          Width = 180
+          Height = 17
+          Caption = 'Only items without a name'
+          TabOrder = 1
+          OnClick = ItemsFilterChange
+        end
+      end
+      object DBGridItems: TDBGrid
+        Left = 0
+        Top = 39
+        Width = 992
+        Height = 364
+        Align = alClient
+        DataSource = DataSourceItems
+        Options = [dgTitles, dgColumnResize, dgColLines, dgRowLines, dgTabs, dgRowSelect, dgAlwaysShowSelection, dgTitleClick, dgTitleHotTrack]
+        ReadOnly = True
+        TabOrder = 1
+        TitleFont.Charset = DEFAULT_CHARSET
+        TitleFont.Color = clWindowText
+        TitleFont.Height = -12
+        TitleFont.Name = 'Segoe UI'
+        TitleFont.Style = []
+        OnTitleClick = DBGridItemsTitleClick
+        Columns = <
+          item
+            Expanded = False
+            FieldName = 'item_name'
+            Title.Caption = 'Item'
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'quality_name'
+            Title.Caption = 'Quality'
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'level_name'
+            Title.Caption = 'Level'
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'item_id'
+            Title.Alignment = taRightJustify
+            Title.Caption = 'Item ID'
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'sales'
+            Title.Alignment = taRightJustify
+            Title.Caption = 'Guild sales'
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'last_sold_at'
+            Title.Caption = 'Last sold'
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'first_seen_at'
+            Title.Caption = 'First seen'
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'state_name'
+            Title.Caption = 'Name'
+            Visible = True
+          end>
+      end
+      object PanelItemsTotal: TPanel
         Left = 0
         Top = 403
         Width = 992
@@ -402,6 +525,10 @@ object FormMain: TFormMain
   object DataSourceSales: TDataSource
     Left = 680
     Top = 144
+  end
+  object DataSourceItems: TDataSource
+    Left = 680
+    Top = 200
   end
   object TrayIcon: TTrayIcon
     Hint = 'AdvancedTrader client'

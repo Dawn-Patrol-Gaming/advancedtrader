@@ -14,6 +14,8 @@ local Widgets = Store.Widgets
 local EVENT_NAME = AT.name .. "StoreWindow"
 local SYSTEM_NAME = "tradingHouse"
 local MAX_WIDTH, MAX_HEIGHT, MIN_WIDTH, MIN_HEIGHT = 1400, 860, 1000, 680
+local GOOD_WIDTH = 1220 -- the Buy page needs this much for the names
+Store.TOOLTIP_SPACE = 880 -- beside the window, for an item's tooltip and the one it's compared with
 
 local PAGES = {
     { key = "browse", object = "Browse" },
@@ -188,6 +190,7 @@ end
 
 function Store.ShowPage(key)
     if currentPage == key then return end
+    Store.EndPreview()
     if currentPage then GetPageObject(currentPage).Hide() end
     currentPage = key
     for _, page in ipairs(PAGES) do
@@ -209,6 +212,16 @@ local function GetMainAction()
         local item = Store.Listings.GetHovered()
         if item and not item.state then return "Take down", function() Store.Listings.Cancel(item) end end
     end
+    return nil
+end
+
+-- With the mouse on an item the key previews that one, also during the preview of another; else it ends the preview.
+local function GetPreviewAction()
+    local item = currentPage and not Store.IsWindowAside() and GetPageObject(currentPage).GetHovered()
+    if item and Store.CanPreview(item) and not (Store.IsPreviewing() and Store.WasPreviewed(item)) then
+        return "Preview", function() Store.Preview(item) end
+    end
+    if Store.IsPreviewing() then return "End preview", function() Store.EndPreview() end end
     return nil
 end
 
@@ -250,10 +263,30 @@ local keybinds = {
         callback = function() Store.StepGuild(1) end,
     },
 }
+-- These are about what's in the window, so not while a preview has taken its place.
+for _, keybind in ipairs(keybinds) do
+    local IsVisible = keybind.visible
+    keybind.visible = function() return not Store.IsWindowAside() and IsVisible() end
+end
+keybinds[#keybinds + 1] = {
+    keybind = "UI_SHORTCUT_QUINARY",
+    name = function() return (GetPreviewAction()) or "" end,
+    visible = function() return GetPreviewAction() ~= nil end,
+    callback = function()
+        local _, Run = GetPreviewAction()
+        if Run then Run() end
+    end,
+}
 local keybindsShown = false
 
 function Store.UpdateKeybinds()
     if keybindsShown then KEYBIND_STRIP:UpdateKeybindButtonGroup(keybinds) end
+end
+
+function Store.OnPreviewChanged()
+    local page = currentPage and GetPageObject(currentPage)
+    if page and page.OnPreviewChanged then page.OnPreviewChanged() end -- marks the item
+    Store.UpdateKeybinds()
 end
 
 -- The window ---------------------------------------------------------------------------------------
@@ -279,12 +312,37 @@ local function PrepareOtherAddons()
     end
 end
 
+-- At the right edge of the screen like the game's own windows, so that tooltips have room on the left; or where
+-- it was dragged to.
+function Store.PlaceWindow()
+    if not window then return end
+    local position = AT.sv.storeWindowPosition
+    window:ClearAnchors()
+    if position then
+        window:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, position.left, position.top)
+    else
+        -- Up a little from the middle, for the keys at the bottom of the screen.
+        window:SetAnchor(RIGHT, GuiRoot, RIGHT, -12, -28)
+    end
+end
+
 -- Made the first time a store is opened.
 local function CreateStoreWindow()
     window = CreateControlFromVirtual(AT.name .. "Store", GuiRoot, "AdvancedTrader_StoreWindow")
     Store.window = window
-    window:SetDimensions(zo_clamp(GuiRoot:GetWidth() - 60, MIN_WIDTH, MAX_WIDTH),
-        zo_clamp(GuiRoot:GetHeight() - 130, MIN_HEIGHT, MAX_HEIGHT))
+    -- With room for the tooltips where the screen has it.
+    local screenWidth = GuiRoot:GetWidth()
+    local width = zo_clamp(screenWidth - Store.TOOLTIP_SPACE - 12, zo_clamp(screenWidth - 60, MIN_WIDTH, GOOD_WIDTH), MAX_WIDTH)
+    local height = zo_clamp(GuiRoot:GetHeight() - 130, MIN_HEIGHT, MAX_HEIGHT)
+    window:SetDimensions(width, height)
+    Store.PlaceWindow()
+    window:SetHandler("OnMoveStop", function()
+        AT.sv.storeWindowPosition = { left = zo_round(window:GetLeft()), top = zo_round(window:GetTop()) }
+        Store.PlacePreview()
+    end)
+    -- The pages' size, from their anchors in Window.xml. They calculate with this instead of measuring controls:
+    -- one that's measured while the game is still arranging the window stays where it was at that moment.
+    Store.pageWidth, Store.pageHeight = width - 24, height - 72
 
     Widgets.FindParts(window, "PreviousGuild", "Guild", "NextGuild", "Gold", "Close")
     Widgets.SetUpButton(window.previousGuild, function() Store.StepGuild(-1) end)
@@ -309,6 +367,7 @@ local function OnSceneStateChange(_, newState)
     elseif newState == SCENE_HIDING then
         keybindsShown = false
         KEYBIND_STRIP:RemoveKeybindButtonGroup(keybinds)
+        Store.EndPreview(true)
         Widgets.HideItemTooltip()
         ClearTooltip(InformationTooltip)
         ClearMenu()

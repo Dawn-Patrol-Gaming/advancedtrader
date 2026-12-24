@@ -24,6 +24,7 @@ type
     Writs: TArray<TPriceLine>;
     Wanted: TArray<string>; // questions for the addon, the most traded items first
     Open: Integer; // all open questions; Wanted has the first of them
+    Keys: TArray<string>; // every item of all sources, for the item list
     FromEsoHub, FromTtc, FromGuilds: Integer; // items with a price from this source
   end;
 
@@ -39,8 +40,9 @@ function EncodeResult(const ATtc, AEsoHub: TSourcePrice; const AGuild: TGuildPri
 
 // AEsoHub and ATtc may be nil.
 // ASoldKeys: the items on the Sales page; the game is asked for their names first, in this order.
+// AWaiting: items on the item list without a name. They are asked for last, unless they are among the others.
 function BuildMarket(const AGuild: TArray<TGuildPrice>; AEsoHub: TEsoHubPrices; ATtc: TTtcPrices; AFacts: TItemFacts;
-  const ASoldKeys: TArray<string> = nil): TMarket;
+  const ASoldKeys: TArray<string> = nil; const AWaiting: TArray<string> = nil): TMarket;
 
 implementation
 
@@ -255,7 +257,7 @@ begin
 end;
 
 function BuildMarket(const AGuild: TArray<TGuildPrice>; AEsoHub: TEsoHubPrices; ATtc: TTtcPrices; AFacts: TItemFacts;
-  const ASoldKeys: TArray<string> = nil): TMarket;
+  const ASoldKeys: TArray<string> = nil; const AWaiting: TArray<string> = nil): TMarket;
 var
   Guild: TDictionary<string, TGuildPrice>;
   Writs: TDictionary<string, TSourcePrice>;
@@ -316,13 +318,10 @@ begin
     SortLines(Lines);
     Result.Items := Lines.ToArray;
 
-    // Names are needed to find an item in TTC's file, and to show the guilds' sales; the latter come first.
-    Questions := ASoldKeys;
     if Assigned(ATtc) then
-    begin
       Result.Writs := WritLines(Writs);
-      Questions := Questions + Keys;
-    end; // if Assigned(ATtc) then
+    Result.Keys := Keys;
+    Questions := ASoldKeys + Keys + AWaiting;
     Result.Wanted := AFacts.OpenQuestions(Questions, MAX_WANTED, Result.Open);
   finally
     Lines.Free;

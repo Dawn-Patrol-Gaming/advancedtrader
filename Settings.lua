@@ -88,6 +88,15 @@ local function GetStoreOptions(sv, defaults)
             disabled = IsOff,
             default = defaults.storeBankerTab,
         },
+        {
+            type = "button", name = "Window back to its place",
+            tooltip = "Drag the store window by its top bar to move it. This puts it back at the right edge of the screen.",
+            func = function()
+                sv.storeWindowPosition = false
+                AT.Store.PlaceWindow()
+            end,
+            disabled = function() return IsOff() or not sv.storeWindowPosition end,
+        },
         Checkbox("Ask before buying", "Show the item and its price once more before buying it.", "storeConfirmBuy"),
         Checkbox("Say in chat what you bought", nil, "storeNotifyBuy"),
         Checkbox("Say in chat what you took down", nil, "storeNotifyCancel"),

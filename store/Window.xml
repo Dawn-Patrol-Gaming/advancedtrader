@@ -1,5 +1,5 @@
 <!-- The guild store window: the bar on top, and the three pages in the same place below it. Window.lua makes it
-     the first time a store is opened, and sets its size to fit the screen. -->
+     the first time a store is opened, and sets its size and its place on the screen. -->
 <GuiXml>
     <Controls>
         <Control name="AdvancedTrader_Tab" inherits="AdvancedTrader_Button" virtual="true">
@@ -17,9 +17,7 @@
             <Dimensions x="28" y="32"/>
         </Control>
 
-        <TopLevelControl name="AdvancedTrader_StoreWindow" mouseEnabled="true" hidden="true" virtual="true">
-            <!-- Up a little from the middle, for the keys at the bottom of the screen. -->
-            <Anchor point="CENTER" relativeTo="GuiRoot" relativePoint="CENTER" offsetY="-28"/>
+        <TopLevelControl name="AdvancedTrader_StoreWindow" mouseEnabled="true" movable="true" clampedToScreen="true" hidden="true" virtual="true">
             <Controls>
                 <Backdrop name="$(parent)Background" centerColor="F70B0D0F" edgeColor="3D424D">
                     <Edge edgeSize="1"/>

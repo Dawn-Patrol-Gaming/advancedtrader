@@ -12,7 +12,7 @@ local Sell = {}
 Store.Sell = Sell
 
 local REFRESH_TIMER = AT.name .. "StoreBag"
-local MIN_FILTER_WIDTH = 160 -- with the spaces between all of them
+local WIDTH_BESIDE_ICONS = 786 -- in Sell.xml: the form, the three bags, the spaces, and 118 to type a name
 
 local page, form
 local BAGS = {
@@ -22,7 +22,6 @@ local BAGS = {
 }
 local bag = BAGS[1]
 local filterText = ""
-local categoryCount = 0
 local category, itemType = ITEM_TYPE_DISPLAY_CATEGORY_ALL, nil -- what the icons are set to, see Groups.lua
 local sortKey, sortDescending = "total", true
 local items = {} -- as shown, so without what's in collapsed groups
@@ -198,6 +197,11 @@ function Sell.List()
     Pick(nextItem)
 end
 
+function Sell.GetHovered()
+    local item = page and page.items.GetHovered()
+    return item and not item.isHeading and item or nil
+end
+
 function Sell.CanList()
     return (CanList())
 end
@@ -210,20 +214,13 @@ local function SetCategory(newCategory, categoryName)
     page.types.SetChoices(types, itemType, categoryName)
 end
 
--- In a small window the category icons get closer together, so that there's room to type a name.
-local function LayoutCategories()
-    local space = page:GetWidth() - page.panel:GetWidth() - MIN_FILTER_WIDTH
-    for _, choice in ipairs(BAGS) do space = space - page[choice.key]:GetWidth() end
-    page.categories:SetWidth(zo_clamp(space, 100, categoryCount * Widgets.ICON_STEP))
-end
-
 -- The craft bag has categories of its own, so this starts with everything.
 local function SetBag(newBag)
     bag = newBag
     for _, other in ipairs(BAGS) do page[other.key].SetOn(other == bag) end
     local categories = Store.GetItemCategories(bag.bagId)
-    categoryCount = #categories
-    LayoutCategories()
+    -- In a small window the icons get closer together, so that there's room to type a name.
+    page.categories:SetWidth(zo_clamp(Store.pageWidth - WIDTH_BESIDE_ICONS, 100, #categories * Widgets.ICON_STEP))
     page.categories.SetChoices(categories, categories[1].value)
     SetCategory(categories[1].value, categories[1].name)
 end
@@ -253,7 +250,6 @@ local function SetUpItems()
     Widgets.AddTooltip(page.bank, function()
         return not Store.IsBankAvailable() and "Your bank can only be reached at a banker, not at a guild trader" or nil
     end)
-    page:SetHandler("OnRectWidthChanged", LayoutCategories)
     Widgets.SetUpIconRow(page.categories, function(value, name)
         SetCategory(value, name)
         UpdateItems()
@@ -281,14 +277,21 @@ local function SetUpItems()
             row:SetAlpha(listing[item.id] and 0.45 or 1)
         end,
         IsChosen = function(item) return offer ~= nil and offer.item.id == item.id end,
-        OnEnter = function(_, item) Widgets.ShowItemTooltip(Store.window, item.link, item.stackCount) end,
-        OnExit = Widgets.HideItemTooltip,
+        OnEnter = function(row, item)
+            Widgets.ShowItemTooltip(row, item, true)
+            Store.UpdateKeybinds()
+        end,
+        OnExit = function()
+            Widgets.HideItemTooltip()
+            Store.UpdateKeybinds()
+        end,
         OnClick = function(item, mouseButton, row)
             if mouseButton ~= MOUSE_BUTTON_INDEX_RIGHT then
                 if not listing[item.id] then Pick(item) end
                 return
             end
             ClearMenu()
+            Store.AddPreviewToMenu(item)
             AddMenuItem("See what others ask for it", function()
                 Store.ShowPage("browse")
                 Store.Browse.SearchForItem(item)

@@ -1,8 +1,8 @@
 unit frmmain;
 
 {
-  frmmain - tray icon, log, sales, guild overview and options. All work is done by the worker thread (Trader.Worker); a timer takes over
-  its messages and its status. The Sales page reads the database itself (dmsales).
+  frmmain - tray icon, log, sales, item list, guild overview and options. All work is done by the worker thread (Trader.Worker); a timer takes over
+  its messages and its status. The Sales and Items pages read the database themselves (dmsales).
 }
 
 interface
@@ -16,6 +16,7 @@ type
     PageControl: TPageControl;
     TabSheetLog: TTabSheet;
     TabSheetSales: TTabSheet;
+    TabSheetItems: TTabSheet;
     TabSheetGuilds: TTabSheet;
     TabSheetOptions: TTabSheet;
     MemoLog: TMemo;
@@ -32,6 +33,12 @@ type
     DBGridSales: TDBGrid;
     DataSourceSales: TDataSource;
     PanelSalesTotal: TPanel;
+    PanelItemsFilter: TPanel;
+    EditItemSearch: TEdit;
+    CheckBoxOnlyUnnamed: TCheckBox;
+    DBGridItems: TDBGrid;
+    DataSourceItems: TDataSource;
+    PanelItemsTotal: TPanel;
     ListViewGuilds: TListView;
     CheckBoxVerbose: TCheckBox;
     CheckBoxLogToFile: TCheckBox;
@@ -72,6 +79,9 @@ type
     procedure TabSheetSalesResize(Sender: TObject);
     procedure DBGridSalesTitleClick(Column: TColumn);
     procedure DBGridSalesDrawColumnCell(Sender: TObject; const Rect: TRect; DataCol: Integer; Column: TColumn; State: TGridDrawState);
+    procedure ItemsFilterChange(Sender: TObject);
+    procedure TabSheetItemsResize(Sender: TObject);
+    procedure DBGridItemsTitleClick(Column: TColumn);
     procedure FormShow(Sender: TObject);
   private
     FLog: TTraderLog;
@@ -83,6 +93,9 @@ type
     FSalesVersion: Integer; // of the sales shown
     FSortField: string;
     FSortDescending: Boolean;
+    FItemsVersion: Integer; // of the items shown
+    FItemSortField: string;
+    FItemSortDescending: Boolean;
     procedure LoadOptions;
     function SiteTriggers: TSiteTriggers;
     procedure StartWorker;
@@ -94,7 +107,8 @@ type
     procedure TakeSales;
     procedure FillSaleGuilds;
     procedure ShowSales;
-    procedure ShowSortArrow;
+    procedure TakeItems;
+    procedure ShowItems;
   protected
     procedure WndProc(var Message: TMessage); override;
   public
@@ -117,7 +131,7 @@ function LogFolder: string;
 implementation
 
 uses
-  System.Math, System.IOUtils, System.UITypes, System.Win.Registry, Common.App, Common.Grids, Common.Options, Common.Shell,
+  System.Math, System.StrUtils, System.IOUtils, System.UITypes, System.Win.Registry, Common.App, Common.Grids, Common.Options, Common.Shell,
   Trader.GameFiles, Trader.GuildSales;
 
 {$R *.dfm}
@@ -244,6 +258,7 @@ end;
 procedure TFormMain.StartWorker;
 begin
   FSalesVersion := 0;
+  FItemsVersion := 0;
   FWorker := TTraderWorker.Create(FLog, LiveFolder, DatabaseFile, [EsoHubClient(LiveFolder), TtcClient(LiveFolder)],
     SiteTriggers);
 end;
@@ -261,8 +276,11 @@ begin
   LabelEsoFolderHint.Caption := 'Leave empty for ' + DefaultLiveFolder;
   FSalesData := TDataModuleSales.Create(Self);
   DataSourceSales.DataSet := FSalesData.UniQuerySales;
+  DataSourceItems.DataSet := FSalesData.UniQueryItems;
   FSortField := 'sold_at';
   FSortDescending := True;
+  FItemSortField := 'sales';
+  FItemSortDescending := True;
   TrayIcon.Icon := Application.Icon;
   TrayIcon.Visible := True;
   FLog.Info('AdvancedTrader client started');
@@ -340,6 +358,7 @@ begin
   end; // if Length(Lines) > 0 then
   ShowStatus;
   TakeSales;
+  TakeItems;
 end;
 
 procedure TFormMain.ShowLines(const ALines: TArray<string>);
@@ -443,6 +462,22 @@ begin
   end;
 end;
 
+procedure ShowSortArrow(AGrid: TDBGrid; const ASortField: string; ADescending: Boolean);
+const
+  ARROWS: array[Boolean] of string = (' '#$25B2, ' '#$25BC);
+var
+  I: Integer;
+  Column: TColumn;
+begin
+  for I := 0 to AGrid.Columns.Count - 1 do
+  begin
+    Column := AGrid.Columns[I];
+    Column.Title.Caption := Column.Title.Caption.TrimRight([' ', #$25B2, #$25BC]);
+    if Column.FieldName = ASortField then
+      Column.Title.Caption := Column.Title.Caption + ARROWS[ADescending];
+  end; // for I := 0 to AGrid.Columns.Count - 1 do
+end;
+
 // Only while the page is on the screen; it catches up when it is opened.
 procedure TFormMain.TakeSales;
 var
@@ -491,7 +526,7 @@ begin
   Filter.OnlyOwn := CheckBoxOnlyOwn.Checked;
   Filter.Search := EditSearch.Text;
   FSalesData.ShowSales(Filter, FSortField, FSortDescending);
-  ShowSortArrow;
+  ShowSortArrow(DBGridSales, FSortField, FSortDescending);
   FitGrid(DBGridSales);
 
   Totals := FSalesData.Totals(Filter);
@@ -506,22 +541,6 @@ begin
     Everyone := Format('Sales: %.0n, for %.0n gold.   ', [Totals.Sales + 0.0, Totals.Price + 0.0]);
   PanelSalesTotal.Caption := Everyone + Format('Yours: %.0n, for %.0n gold; %.0n gold received after the trader''s %d%% cut',
     [Totals.OwnSales + 0.0, Totals.OwnPrice + 0.0, Totals.Received + 0.0, HOUSE_CUT_PERCENT]);
-end;
-
-procedure TFormMain.ShowSortArrow;
-const
-  ARROWS: array[Boolean] of string = (' '#$25B2, ' '#$25BC);
-var
-  I: Integer;
-  Column: TColumn;
-begin
-  for I := 0 to DBGridSales.Columns.Count - 1 do
-  begin
-    Column := DBGridSales.Columns[I];
-    Column.Title.Caption := Column.Title.Caption.TrimRight([' ', #$25B2, #$25BC]);
-    if Column.FieldName = FSortField then
-      Column.Title.Caption := Column.Title.Caption + ARROWS[FSortDescending];
-  end; // for I := 0 to DBGridSales.Columns.Count - 1 do
 end;
 
 procedure TFormMain.SalesFilterChange(Sender: TObject);
@@ -572,9 +591,64 @@ begin
   if Column.FieldName = FSortField then
     FSortDescending := not FSortDescending
   else
-    FSortDescending := (Column.FieldName <> 'item_name') and (Column.FieldName <> 'guild_name');
+    FSortDescending := not MatchText(Column.FieldName, ['item_name', 'guild_name', 'seller', 'buyer']);
   FSortField := Column.FieldName;
   ShowSales;
+end;
+
+// Like TakeSales, for the Items page.
+procedure TFormMain.TakeItems;
+var
+  Version: Integer;
+begin
+  if (not Assigned(FWorker)) or (not DBGridItems.Showing) then
+    Exit;
+  Version := FWorker.Status.SalesVersion;
+  if Version = FItemsVersion then
+    Exit;
+  FItemsVersion := Version;
+  FSalesData.OpenDatabase(DatabaseFile);
+  ShowItems;
+end;
+
+procedure TFormMain.ShowItems;
+var
+  Count, Waiting: Integer;
+begin
+  if FItemsVersion = 0 then
+    Exit; // the database is not ready
+  FSalesData.ShowItems(EditItemSearch.Text, CheckBoxOnlyUnnamed.Checked, FItemSortField, FItemSortDescending);
+  ShowSortArrow(DBGridItems, FItemSortField, FItemSortDescending);
+  FitGrid(DBGridItems);
+
+  FSalesData.CountItems(EditItemSearch.Text, CheckBoxOnlyUnnamed.Checked, Count, Waiting);
+  PanelItemsTotal.Caption := Format('Items: %.0n', [Count + 0.0]);
+  if Count > MOST_ITEMS then
+    PanelItemsTotal.Caption := PanelItemsTotal.Caption + Format(', the first %.0n are shown', [MOST_ITEMS + 0.0]);
+  if Waiting > 0 then
+    PanelItemsTotal.Caption := PanelItemsTotal.Caption +
+      Format('.   Waiting for a name: %.0n. The addon asks the game for them after the next login or /reloadui.', [Waiting + 0.0]);
+end;
+
+procedure TFormMain.ItemsFilterChange(Sender: TObject);
+begin
+  ShowItems;
+end;
+
+procedure TFormMain.TabSheetItemsResize(Sender: TObject);
+begin
+  if Assigned(FSalesData) and FSalesData.UniQueryItems.Active then
+    FitGrid(DBGridItems);
+end;
+
+procedure TFormMain.DBGridItemsTitleClick(Column: TColumn);
+begin
+  if Column.FieldName = FItemSortField then
+    FItemSortDescending := not FItemSortDescending
+  else
+    FItemSortDescending := not MatchText(Column.FieldName, ['item_name', 'item_id', 'state_name']);
+  FItemSortField := Column.FieldName;
+  ShowItems;
 end;
 
 // The user's own sales stand out among everyone's.

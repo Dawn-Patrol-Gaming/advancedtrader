@@ -181,6 +181,7 @@ end
 
 local FILTERS = { "Text", "Category", "Trait", "Enchantment", "Level", "Quality", "Price", "UnitPrice", "Deal",
     "Unknown" }
+local PANEL_TOP = 64 -- of the filters and the searches, in Browse.xml
 local FILTER_HEIGHT = 46 -- as in Browse.xml
 local filters = {} -- in this order, and by name: filters.unitPrice.field is what's below the caption
 
@@ -191,7 +192,7 @@ local function LayoutFilters()
         filter:SetHidden(not filter.isShown)
         if filter.isShown then shown = shown + 1 end
     end
-    local gap = zo_clamp((page.left:GetHeight() - 52) / shown - FILTER_HEIGHT, 2, 10)
+    local gap = zo_clamp((Store.pageHeight - PANEL_TOP - 52) / shown - FILTER_HEIGHT, 2, 10)
     local y = 8
     for _, filter in ipairs(filters) do
         if filter.isShown then
@@ -378,19 +379,26 @@ local function SetUpResults()
             row.deal:SetColor(unpack(item.state and COLORS.accent or color))
             row:SetAlpha((item.state == "bought" or item.state == "gone") and 0.45 or 1)
         end,
-        OnEnter = function(_, item)
-            Widgets.ShowItemTooltip(Store.window, item.link, item.stackCount)
+        IsChosen = Store.WasPreviewed,
+        OnEnter = function(row, item)
+            Widgets.ShowItemTooltip(row, item, true)
+            if Store.CanPreview(item) then WINDOW_MANAGER:SetMouseCursor(MOUSE_CURSOR_PREVIEW) end
             Store.UpdateKeybinds()
         end,
         OnExit = function()
             Widgets.HideItemTooltip()
+            WINDOW_MANAGER:SetMouseCursor(MOUSE_CURSOR_DO_NOT_CARE)
             Store.UpdateKeybinds()
         end,
         OnDoubleClick = function(item) Browse.Buy(item) end,
         OnClick = function(item, mouseButton, row)
-            if mouseButton ~= MOUSE_BUTTON_INDEX_RIGHT then return end
+            if mouseButton ~= MOUSE_BUTTON_INDEX_RIGHT then
+                Store.Preview(item) -- as in the game's own store
+                return
+            end
             ClearMenu()
             if Store.CanBuy(item) then AddMenuItem("Buy", function() Browse.Buy(item) end) end
+            Store.AddPreviewToMenu(item)
             AddMenuItem("Search for this item", function() Browse.SearchForItem(item) end)
             AddMenuItem("Link in chat", function() Widgets.LinkInChat(item.link) end)
             ShowMenu(row)
@@ -526,7 +534,7 @@ end
 -- What depends on the size of the page and can't be said in the XML.
 local function Layout()
     -- The categories together are as wide as the page.
-    local step = (page:GetWidth() + 4) / #page.groups
+    local step = (Store.pageWidth + 4) / #page.groups
     for i, button in ipairs(page.groups) do
         button:SetWidth(step - 4)
         button:ClearAnchors()
@@ -534,7 +542,7 @@ local function Layout()
     end
     LayoutFilters()
     -- The saved searches get the larger part of the height.
-    page.saved:SetHeight(math.max(zo_round((page.right:GetHeight() - 92) * 0.62), 0))
+    page.saved:SetHeight(math.max(zo_round((Store.pageHeight - PANEL_TOP - 92) * 0.62), 0))
     UpdateSearchLists()
 end
 
@@ -549,14 +557,16 @@ function Browse.SetUp(control)
     Store.OnSearchesChanged = UpdateSearchLists
     UpdateFilters(true)
     Layout()
-    page:SetHandler("OnRectWidthChanged", Layout)
-    page:SetHandler("OnRectHeightChanged", Layout)
 end
 
 -- Called when the page comes into view, and when another guild is chosen.
 function Browse.Refresh()
     lastError = nil
     RunSearch()
+end
+
+function Browse.OnPreviewChanged()
+    page.results.Refresh()
 end
 
 function Browse.Hide()

@@ -17,10 +17,15 @@ object DataModuleMain: TDataModuleMain
     SQL.Strings = (
       'INSERT INTO sales'
       '(server, event_id, guild_id, sale_time, item_id, item_key,'
-      'quantity, price, tax, own)'
+      'quantity, price, tax, own,'
+      'event_type, seller_number, seller, buyer_number, buyer,'
+      'enchantment_id, enchantment_subtype, enchantment_level)'
       'VALUES'
       '(:server, :event_id, :guild_id, :sale_time, :item_id, :item_key,'
-      ':quantity, :price, :tax, :own)')
+      ':quantity, :price, :tax, :own,'
+      ':event_type, :seller_number, :seller, :buyer_number,'
+      ':buyer, :enchantment_id, :enchantment_subtype,'
+      ':enchantment_level)')
     Left = 220
     Top = 40
     ParamData = <
@@ -73,6 +78,46 @@ object DataModuleMain: TDataModuleMain
         DataType = ftUnknown
         Name = 'own'
         Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'event_type'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'seller_number'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'seller'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'buyer_number'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'buyer'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'enchantment_id'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'enchantment_subtype'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'enchantment_level'
+        Value = nil
       end>
   end
   object UniQueryMarkOwn: TUniQuery
@@ -113,7 +158,8 @@ object DataModuleMain: TDataModuleMain
   object UniQueryKnownSales: TUniQuery
     Connection = UniConnection
     SQL.Strings = (
-      'SELECT event_id, own FROM sales WHERE server = :server')
+      'SELECT event_id, own, event_type FROM sales'
+      'WHERE server = :server')
     ReadOnly = True
     UniDirectional = True
     Left = 390
@@ -154,42 +200,6 @@ object DataModuleMain: TDataModuleMain
     UniDirectional = True
     Left = 220
     Top = 200
-  end
-  object UniQueryItemNames: TUniQuery
-    Connection = UniConnection
-    SQL.Strings = (
-      'SELECT s.item_key, n.name, n.quality'
-      'FROM (SELECT DISTINCT item_key FROM sales) s'
-      'LEFT JOIN item_names n ON n.item_key = s.item_key')
-    ReadOnly = True
-    SpecificOptions.Strings = (
-      'SQLite.FetchAll=True')
-    Left = 70
-    Top = 360
-  end
-  object UniQueryStoreItemName: TUniQuery
-    Connection = UniConnection
-    SQL.Strings = (
-      'INSERT OR REPLACE INTO item_names (item_key, name, quality)'
-      'VALUES (:item_key, :name, :quality)')
-    Left = 220
-    Top = 360
-    ParamData = <
-      item
-        DataType = ftUnknown
-        Name = 'item_key'
-        Value = nil
-      end
-      item
-        DataType = ftUnknown
-        Name = 'name'
-        Value = nil
-      end
-      item
-        DataType = ftUnknown
-        Name = 'quality'
-        Value = nil
-      end>
   end
   object UniQueryGuildNames: TUniQuery
     Connection = UniConnection
@@ -256,5 +266,294 @@ object DataModuleMain: TDataModuleMain
     UniDirectional = True
     Left = 220
     Top = 280
+  end
+  object UniQueryCompleteSale: TUniQuery
+    Connection = UniConnection
+    SQL.Strings = (
+      'UPDATE sales SET'
+      'event_type = :event_type, seller_number = :seller_number,'
+      'seller = :seller, buyer_number = :buyer_number,'
+      'buyer = :buyer, enchantment_id = :enchantment_id,'
+      'enchantment_subtype = :enchantment_subtype,'
+      'enchantment_level = :enchantment_level'
+      'WHERE server = :server AND event_id = :event_id')
+    Left = 530
+    Top = 40
+    ParamData = <
+      item
+        DataType = ftUnknown
+        Name = 'event_type'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'seller_number'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'seller'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'buyer_number'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'buyer'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'enchantment_id'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'enchantment_subtype'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'enchantment_level'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'server'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'event_id'
+        Value = nil
+      end>
+  end
+  object UniQueryInsertEvent: TUniQuery
+    Connection = UniConnection
+    SQL.Strings = (
+      'INSERT OR IGNORE INTO guild_events'
+      '(server, event_id, guild_id, category, event_time,'
+      'event_type, account_number, account, other_account_number,'
+      'other_account, rank, item_key, quantity, currency, amount,'
+      'kiosk, keep_id, campaign_id)'
+      'VALUES'
+      '(:server, :event_id, :guild_id, :category, :event_time,'
+      ':event_type, :account_number, :account,'
+      ':other_account_number, :other_account, :rank, :item_key,'
+      ':quantity, :currency, :amount, :kiosk, :keep_id,'
+      ':campaign_id)')
+    Left = 530
+    Top = 120
+    ParamData = <
+      item
+        DataType = ftUnknown
+        Name = 'server'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'event_id'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'guild_id'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'category'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'event_time'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'event_type'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'account_number'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'account'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'other_account_number'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'other_account'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'rank'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'item_key'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'quantity'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'currency'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'amount'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'kiosk'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'keep_id'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'campaign_id'
+        Value = nil
+      end>
+  end
+  object UniQueryItems: TUniQuery
+    Connection = UniConnection
+    SQL.Strings = (
+      'SELECT'
+      'item_key, item_id, name, quality, level, special_type,'
+      'item_type, trait, armor_weight, name_state, sales,'
+      'last_sold, first_seen'
+      'FROM items')
+    ReadOnly = True
+    UniDirectional = True
+    Left = 70
+    Top = 360
+  end
+  object UniQueryItemSales: TUniQuery
+    Connection = UniConnection
+    SQL.Strings = (
+      'SELECT item_key, COUNT(*), MAX(sale_time) FROM sales'
+      'GROUP BY item_key'
+      'UNION ALL'
+      'SELECT DISTINCT item_key, 0, 0 FROM guild_events'
+      'WHERE item_key <> '''''
+      'AND item_key NOT IN (SELECT item_key FROM sales)')
+    ReadOnly = True
+    UniDirectional = True
+    Left = 220
+    Top = 360
+  end
+  object UniQueryStoreItem: TUniQuery
+    Connection = UniConnection
+    SQL.Strings = (
+      'INSERT OR REPLACE INTO items'
+      '(item_key, item_id, name, quality, level, special_type,'
+      'item_type, trait, armor_weight, name_state, sales,'
+      'last_sold, first_seen)'
+      'VALUES'
+      '(:item_key, :item_id, :name, :quality, :level,'
+      ':special_type, :item_type, :trait, :armor_weight,'
+      ':name_state, :sales, :last_sold, :first_seen)')
+    Left = 70
+    Top = 440
+    ParamData = <
+      item
+        DataType = ftUnknown
+        Name = 'item_key'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'item_id'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'name'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'quality'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'level'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'special_type'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'item_type'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'trait'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'armor_weight'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'name_state'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'sales'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'last_sold'
+        Value = nil
+      end
+      item
+        DataType = ftUnknown
+        Name = 'first_seen'
+        Value = nil
+      end>
+  end
+  object UniQueryWaitingItems: TUniQuery
+    Connection = UniConnection
+    SQL.Strings = (
+      'SELECT item_key FROM items WHERE name_state = 0'
+      'ORDER BY item_key')
+    ReadOnly = True
+    UniDirectional = True
+    Left = 220
+    Top = 440
   end
 end

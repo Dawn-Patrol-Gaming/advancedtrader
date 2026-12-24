@@ -16,6 +16,7 @@ AdvancedTrader = {
         storeSkipTraderDialog = true, -- go straight to the store when talking to a trader
         storeBankerTab = "sell",  -- the page a store opens with at a banker: browse, sell or listings
         storeSellBag = "bank",    -- the bag its Sell page starts with, if it can be reached: backpack, bank or craftBag
+        storeWindowPosition = false, -- where the window was dragged to: { left, top }; false: at the right edge
         storeConfirmBuy = true,   -- ask before buying
         storeNotifyBuy = true,    -- say in chat what was bought,
         storeNotifyCancel = true, -- taken down

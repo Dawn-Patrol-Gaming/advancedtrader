@@ -390,21 +390,55 @@ function Widgets.FillItemCell(row, item, note)
     row.name:SetHeight((not note or note == "") and 40 or 20) -- in the middle when there's nothing below it
 end
 
--- The item's tooltip, right of the window so that it never covers the list. stackCount: for the value of the
--- whole stack in AdvancedTrader's lines. rightEdge: puts it inside the window instead, ending there.
-function Widgets.ShowItemTooltip(owner, link, stackCount, rightEdge)
-    if rightEdge then
-        InitializeTooltip(ItemTooltip, owner, TOPRIGHT, rightEdge, 60, TOPLEFT)
+-- The item's tooltip next to its row, on the side of the window with more room: the left one, unless the window
+-- was dragged there. isCompared: with what you're wearing in the same place beside it, as in the inventory, if
+-- there's room for both. While an item is previewed there's none; that place is taken.
+local isPaused, wanted = false, nil
+function Widgets.ShowItemTooltip(row, item, isCompared)
+    wanted = { row, item, isCompared }
+    if isPaused then return end
+    local window = Store.window
+    local leftSpace, rightSpace = window:GetLeft(), GuiRoot:GetWidth() - window:GetRight()
+    if leftSpace >= rightSpace then
+        InitializeTooltip(ItemTooltip, row, RIGHT, window:GetLeft() - row:GetLeft() - 6, 0, LEFT)
     else
-        InitializeTooltip(ItemTooltip, owner, TOPLEFT, 6, 60, TOPRIGHT)
+        InitializeTooltip(ItemTooltip, row, LEFT, window:GetRight() - row:GetRight() + 6, 0, RIGHT)
     end
-    AT.tooltipStackCount = stackCount
-    ItemTooltip:SetLink(link)
-    AT.tooltipStackCount = nil
+    if item.bagId then
+        ItemTooltip:SetBagItem(item.bagId, item.slotIndex)
+    else
+        AT.tooltipStackCount = item.stackCount -- for the value of the whole stack in AdvancedTrader's lines
+        ItemTooltip:SetLink(item.link)
+        AT.tooltipStackCount = nil
+    end
+    ItemTooltip:HideComparativeTooltips()
+    if not isCompared or math.max(leftSpace, rightSpace) < Store.TOOLTIP_SPACE then return end
+    ItemTooltip:ShowComparativeTooltips()
+    ZO_PlayShowAnimationOnComparisonTooltip(ComparativeTooltip1)
+    ZO_PlayShowAnimationOnComparisonTooltip(ComparativeTooltip2)
+    -- The last argument: keep the place given above, and put the others on its far side.
+    ZO_Tooltips_SetupDynamicTooltipAnchors(ItemTooltip, row, ComparativeTooltip1, ComparativeTooltip2, true)
+end
+
+local function ClearItemTooltip()
+    ClearTooltip(ItemTooltip)
+    ZO_PlayHideAnimationOnComparisonTooltip(ComparativeTooltip1)
+    ZO_PlayHideAnimationOnComparisonTooltip(ComparativeTooltip2)
 end
 
 function Widgets.HideItemTooltip()
-    ClearTooltip(ItemTooltip)
+    wanted = nil
+    ClearItemTooltip()
+end
+
+-- For the time of a preview. Afterwards the tooltip of the row the mouse is on comes back, unless isClosing.
+function Widgets.PauseItemTooltip(pause, isClosing)
+    isPaused = pause
+    if pause then
+        ClearItemTooltip()
+    elseif wanted and not isClosing then
+        Widgets.ShowItemTooltip(unpack(wanted, 1, 3))
+    end
 end
 
 function Widgets.LinkInChat(link)

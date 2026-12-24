@@ -35,6 +35,7 @@ store/Sell.xml
 store/Listings.xml
 store/Window.xml
 store/Widgets.lua
+store/Preview.lua
 store/Browse.lua
 store/Sell.lua
 store/Listings.lua

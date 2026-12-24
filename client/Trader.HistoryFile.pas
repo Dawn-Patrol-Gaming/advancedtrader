@@ -42,12 +42,39 @@ type
   TSaleRecord = record
     EventId: Int64;
     SaleTime: Int64; // unix time, UTC
+    EventType: Integer;
+    SellerNumber: Int64; // stays the same when an account is renamed
     Seller: string; // without the @
+    BuyerNumber: Int64;
+    Buyer: string;
     ItemId: Cardinal;
     ItemKey: string; // see MakeItemKey
+    EnchantmentId: Cardinal; // 0 without an enchantment
+    EnchantmentSubtype: Cardinal;
+    EnchantmentLevel: Integer;
     Quantity: Integer;
     Price: Int64; // for the whole stack
     Tax: Int64;
+  end;
+
+  // Anything but a sale. Which fields are used depends on the category; the others are 0 or empty.
+  TGuildEvent = record
+    Category: THistoryCategory;
+    EventId: Int64;
+    EventTime: Int64; // unix time, UTC
+    EventType: Integer;
+    AccountNumber: Int64;
+    Account: string; // without the @
+    OtherAccountNumber: Int64; // roster: the second account of the event
+    OtherAccount: string;
+    Rank: Integer; // roster
+    ItemKey: string; // bank items
+    Quantity: Integer; // bank items
+    Currency: Integer; // bank gold
+    Amount: Int64; // bank gold
+    Kiosk: string; // bank gold
+    KeepId: Int64; // alliance war
+    CampaignId: Int64; // alliance war
   end;
 
   TCategorySummary = record
@@ -65,14 +92,16 @@ type
     FGuildId: Int64;
     FRanges: TArray<THistoryRange>;
     FSales: TArray<TSaleRecord>;
+    FEvents: TArray<TGuildEvent>;
     FSummary: array [THistoryCategory] of TCategorySummary;
     FTrailingProblem: string;
     function ReadNumber(ASize: Integer): Int64;
     function ReadText: string;
     function ReadItem(out AItemId: Cardinal): string;
-    procedure SkipAccount;
+    function ReadAccount(out ANumber: Int64): string;
     procedure ReadCategory(ACategory: THistoryCategory);
-    procedure ReadEventBody(ACategory: THistoryCategory; var ASale: TSaleRecord);
+    procedure ReadSale(var ASale: TSaleRecord);
+    procedure ReadGuildEvent(var AEvent: TGuildEvent);
     function GetSummary(ACategory: THistoryCategory): TCategorySummary;
   public
     procedure LoadFromBytes(const AData: TBytes);
@@ -88,6 +117,7 @@ type
     property GuildId: Int64 read FGuildId; // last part of the file name
     property Ranges: TArray<THistoryRange> read FRanges; // of the trader category, newest first
     property Sales: TArray<TSaleRecord> read FSales;
+    property Events: TArray<TGuildEvent> read FEvents; // the visible events of all other categories
     property Summary[ACategory: THistoryCategory]: TCategorySummary read GetSummary;
     // Set when something after the sales could not be read. The sales themselves are complete then.
     property TrailingProblem: string read FTrailingProblem;
@@ -176,10 +206,10 @@ begin
     raise EHistoryFormat.CreateFmt('Name without an end mark at byte %d', [FPos - 1]);
 end;
 
-procedure THistoryFile.SkipAccount;
+function THistoryFile.ReadAccount(out ANumber: Int64): string;
 begin
-  ReadNumber(4);
-  ReadText;
+  ANumber := ReadNumber(4);
+  Result := ReadText;
 end;
 
 function THistoryFile.ReadItem(out AItemId: Cardinal): string;
@@ -200,53 +230,51 @@ begin
   Result := MakeItemKey(AItemId, Subtype, Level, Last, Extra);
 end;
 
-procedure THistoryFile.ReadEventBody(ACategory: THistoryCategory; var ASale: TSaleRecord);
-var
-  IgnoredId: Cardinal;
+procedure THistoryFile.ReadSale(var ASale: TSaleRecord);
 begin
-  ReadNumber(1); // event type
-  case ACategory of
+  ASale.EventType := ReadNumber(1);
+  ASale.Seller := ReadAccount(ASale.SellerNumber);
+  ASale.Buyer := ReadAccount(ASale.BuyerNumber);
+  ASale.ItemKey := ReadItem(ASale.ItemId);
+  ASale.EnchantmentId := ReadNumber(4);
+  ASale.EnchantmentSubtype := ReadNumber(4);
+  ASale.EnchantmentLevel := ReadNumber(1);
+  ASale.Quantity := ReadNumber(2);
+  ASale.Price := ReadNumber(4);
+  ASale.Tax := ReadNumber(4);
+end;
+
+procedure THistoryFile.ReadGuildEvent(var AEvent: TGuildEvent);
+var
+  ItemId: Cardinal; // is also the first number of the key
+begin
+  AEvent.EventType := ReadNumber(1);
+  if AEvent.Category = hcMilestones then
+    Exit; // only the type
+  AEvent.Account := ReadAccount(AEvent.AccountNumber);
+  case AEvent.Category of
     hcRoster:
       begin
-        SkipAccount;
-        SkipAccount;
-        ReadNumber(1); // rank
+        AEvent.OtherAccount := ReadAccount(AEvent.OtherAccountNumber);
+        AEvent.Rank := ReadNumber(1);
       end; // hcRoster
     hcBankItems:
       begin
-        SkipAccount;
-        ReadItem(IgnoredId);
-        ReadNumber(2); // quantity
+        AEvent.ItemKey := ReadItem(ItemId);
+        AEvent.Quantity := ReadNumber(2);
       end; // hcBankItems
     hcBankGold:
       begin
-        SkipAccount;
-        ReadNumber(1); // currency
-        ReadNumber(4); // amount
-        ReadText; // kiosk
+        AEvent.Currency := ReadNumber(1);
+        AEvent.Amount := ReadNumber(4);
+        AEvent.Kiosk := ReadText;
       end; // hcBankGold
-    hcTrader:
-      begin
-        ReadNumber(4);
-        ASale.Seller := ReadText;
-        SkipAccount; // buyer
-        ASale.ItemKey := ReadItem(ASale.ItemId);
-        ReadNumber(9); // enchantment: id, subtype, level
-        ASale.Quantity := ReadNumber(2);
-        ASale.Price := ReadNumber(4);
-        ASale.Tax := ReadNumber(4);
-      end; // hcTrader
-    hcMilestones:
-      ; // only the type
-    hcActivity:
-      SkipAccount;
     hcAllianceWar:
       begin
-        SkipAccount;
-        ReadNumber(4); // keep
-        ReadNumber(4); // campaign
+        AEvent.KeepId := ReadNumber(4);
+        AEvent.CampaignId := ReadNumber(4);
       end; // hcAllianceWar
-  end; // case ACategory of
+  end; // case AEvent.Category of
 end;
 
 procedure THistoryFile.ReadCategory(ACategory: THistoryCategory);
@@ -257,10 +285,10 @@ const
   LATEST_TIME = 4102444800; // 2100-01-01
 var
   Range: THistoryRange;
-  Sale: TSaleRecord;
-  RangeCount, EventCount: Int64;
+  Sales: TArray<TSaleRecord>;
+  Events: TArray<TGuildEvent>;
+  EventId, EventTime, RangeCount, EventCount: Int64;
   I, Found: Integer;
-  Hidden: Boolean;
 begin
   RangeCount := ReadNumber(4);
   if RangeCount * RANGE_SIZE > Length(FData) - FPos then
@@ -287,26 +315,41 @@ begin
 
   Found := 0;
   if ACategory = hcTrader then
-    SetLength(FSales, EventCount);
+    SetLength(Sales, EventCount)
+  else
+    SetLength(Events, EventCount);
   for I := 0 to EventCount - 1 do
   begin
-    Sale := Default(TSaleRecord);
-    Sale.EventId := ReadNumber(8);
-    Sale.SaleTime := ReadNumber(8);
-    if (Sale.SaleTime < EARLIEST_TIME) or (Sale.SaleTime > LATEST_TIME) then
+    EventId := ReadNumber(8);
+    EventTime := ReadNumber(8);
+    if (EventTime < EARLIEST_TIME) or (EventTime > LATEST_TIME) then
       raise EHistoryFormat.CreateFmt('%s: event %d of %d has no valid time (byte %d)', [CATEGORY_NAMES[ACategory], I + 1, EventCount, FPos - 8]);
-    ReadEventBody(ACategory, Sale);
-    Hidden := ReadNumber(1) <> 0;
-    if (ACategory = hcTrader) and (not Hidden) then
+    // A hidden event is overwritten by the next one; the user's rank does not allow seeing it, and the file has no names in it.
+    if ACategory = hcTrader then
     begin
-      if (Sale.Quantity <= 0) or (Sale.Price < 0) then
-        raise EHistoryFormat.CreateFmt('Sale %d has quantity %d and price %d', [Sale.EventId, Sale.Quantity, Sale.Price]);
-      FSales[Found] := Sale;
-      Inc(Found);
-    end; // if (ACategory = hcTrader) and (not Hidden) then
+      Sales[Found] := Default(TSaleRecord);
+      Sales[Found].EventId := EventId;
+      Sales[Found].SaleTime := EventTime;
+      ReadSale(Sales[Found]);
+    end // if ACategory = hcTrader then
+    else
+    begin
+      Events[Found] := Default(TGuildEvent);
+      Events[Found].Category := ACategory;
+      Events[Found].EventId := EventId;
+      Events[Found].EventTime := EventTime;
+      ReadGuildEvent(Events[Found]);
+    end; // else if ACategory = hcTrader then
+    if ReadNumber(1) <> 0 then
+      Continue;
+    if (ACategory = hcTrader) and ((Sales[Found].Quantity <= 0) or (Sales[Found].Price < 0)) then
+      raise EHistoryFormat.CreateFmt('Sale %d has quantity %d and price %d', [EventId, Sales[Found].Quantity, Sales[Found].Price]);
+    Inc(Found);
   end; // for I := 0 to EventCount - 1 do
   if ACategory = hcTrader then
-    SetLength(FSales, Found);
+    FSales := Copy(Sales, 0, Found)
+  else
+    FEvents := FEvents + Copy(Events, 0, Found);
 end;
 
 procedure THistoryFile.LoadFromBytes(const AData: TBytes);
@@ -317,6 +360,7 @@ begin
   FPos := 0;
   FRanges := nil;
   FSales := nil;
+  FEvents := nil;
   FTrailingProblem := '';
   FillChar(FSummary, SizeOf(FSummary), 0);
   try
@@ -328,7 +372,7 @@ begin
     for Category := hcRoster to hcTrader do
       ReadCategory(Category);
 
-    // Nothing after the sales is needed. It is still read, because a file that adds up to the last byte was certainly understood.
+    // The sales matter most, so a problem after them does not lose them.
     try
       for Category := hcMilestones to hcAllianceWar do
         ReadCategory(Category);

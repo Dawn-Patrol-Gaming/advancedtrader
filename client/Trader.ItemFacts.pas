@@ -38,6 +38,9 @@ type
     Level: Integer; // champion points count on from 50
   end;
 
+  // Whether the game has said what an item is. The numbers are stored in the database.
+  TNameState = (nsWaiting, nsNamed, nsUnknownToGame);
+
   TItemFacts = class
   private
     FItems: TDictionary<string, TItemFact>;
@@ -48,6 +51,8 @@ type
     // Returns False when the line is no answer. AIsNew tells whether anything was not known before.
     function AddAnswer(const ALine: string; out AIsNew: Boolean): Boolean;
     function TryGetItem(const AItemKey: string; out AFact: TItemFact): Boolean;
+    // A writ waits until the game has also said what it wants made.
+    function NameState(const AItemKey: string): TNameState;
     // The name, or the key while the item has no name yet.
     function Describe(const AItemKey: string): string;
     // Questions still open for these items, in this order.
@@ -188,6 +193,20 @@ var
 begin
   AFact := Default(TItemFact);
   Result := ParseItemKey(AItemKey, Numbers) and FItems.TryGetValue(FactKey(AItemKey, Numbers), AFact) and (AFact.Name <> '');
+end;
+
+function TItemFacts.NameState(const AItemKey: string): TNameState;
+var
+  Numbers: TKeyNumbers;
+  Fact: TItemFact;
+begin
+  if not ParseItemKey(AItemKey, Numbers) then
+    Exit(nsUnknownToGame);
+  if (not FItems.TryGetValue(FactKey(AItemKey, Numbers), Fact)) or (IsWrit(Numbers) and (not FWrits.ContainsKey(WritQuestion(Numbers)))) then
+    Exit(nsWaiting);
+  if Fact.Name = '' then
+    Exit(nsUnknownToGame);
+  Result := nsNamed;
 end;
 
 function TItemFacts.Describe(const AItemKey: string): string;

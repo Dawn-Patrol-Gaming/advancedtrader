@@ -9,6 +9,7 @@ local Store = AT.Store
 
 local EVENT_NAME = AT.name .. "StoreBank"
 local TIMEOUT_NAME = AT.name .. "StoreBankTimeout"
+local RELOAD_NAME, RELOAD_CHECKS = AT.name .. "StoreReload", 60
 local CHECK_MS, LATE_EVENT_MS, SETTLE_CHECKS = 100, 500, 5
 -- There, moving the item and back again have to stay under the queue's own limit of 20 seconds together.
 local TIMEOUT_MS = 4000
@@ -108,6 +109,7 @@ function Store.WithdrawFromBank(offer, OnDone)
                 Store.FailRequest(request, problem)
                 return
             end
+            Store.EndPreview() -- its camera goes with the conversation
             isAway, wasAway = true, true
             OpenBank(function()
                 Store.MoveToBackpack(offer, function(slot)
@@ -140,7 +142,12 @@ function Store.EndBankVisits(CloseStore, EndStore)
         isLeaving = false
         Store.CloseWindow() -- the game shows it when the store opens, also when that was asked for before
         -- The game's bank window may hear of the bank only after us.
-        zo_callLater(function() if not isAway then HideBankWindow(false) end end, LATE_EVENT_MS)
+        zo_callLater(function()
+            if isAway then return end
+            HideBankWindow(false)
+            -- The game can go on taking the bank for open; see EndBankBeforeReload.
+            if IsBankOpen() and GetInteractionType() ~= INTERACTION_BANK then EndInteraction(INTERACTION_BANK) end
+        end, LATE_EVENT_MS)
     end
     local function EndWhatIsOpen()
         if GetInteractionType() == INTERACTION_TRADINGHOUSE then OpenBank(End, End) else End() end
@@ -167,6 +174,26 @@ function Store.IsLeavingBank()
     return isLeaving
 end
 
+-- The game's inventory can't start while a bank is open: reloading the interface then ends in an error, and in an
+-- inventory that doesn't work until the next reload. So the bank is closed first, and the reload waits for it.
+local isReloading = false
+local function EndBankBeforeReload(...)
+    if isReloading or not IsBankOpen() then return false end
+    isReloading = true
+    local arguments, count = { ... }, 0
+    Store.CloseWindow()
+    EndInteraction(INTERACTION_BANK)
+    EVENT_MANAGER:RegisterForUpdate(RELOAD_NAME, CHECK_MS, function()
+        count = count + 1
+        if IsBankOpen() and count < RELOAD_CHECKS then return end
+        EVENT_MANAGER:UnregisterForUpdate(RELOAD_NAME)
+        ReloadUI(unpack(arguments))
+        isReloading = false
+    end)
+    return true -- not now
+end
+
 function Store.InitializeBank()
+    ZO_PreHook("ReloadUI", EndBankBeforeReload)
     INTERACT_WINDOW:RegisterCallback("Shown", FindLines)
 end

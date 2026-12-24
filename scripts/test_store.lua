@@ -519,7 +519,13 @@ Check("  nothing stays behind in the backpack", #Store.GetSellItems(BAG_BACKPACK
 
 Game.isBankQuiet = true
 PickRow("Rosin")
+Game.items[2].looks = 1
+Store.Preview(page.items.rows[1].item)
+Check("bank: something in it can be previewed", Game.preview, "Rosin 1")
 Game.Click(form.list)
+Check("  going there to list it ends that", Store.IsPreviewing() == false and Game.preview == nil)
+Check("  and none starts on the way", Store.CanPreview(page.items.rows[1].item), false)
+Game.items[2].looks = nil
 Game.Wait(4)
 Answer()
 Answer()
@@ -771,6 +777,169 @@ Check("  and so do we", #Store.GetResults(11, Store.GetLastSearch()).items, 9)
 Game.CloseStore()
 TRADING_HOUSE, EsoTradingHub = nil, nil
 
+-- Where the window and the tooltips are ------------------------------------------------------------------------
+GuiRoot.rect = { 0, 0, 2341, 1317 }
+Open()
+Answer()
+Search({ category = "AllWeapons", sort = "price" })
+local function Hover()
+    local row = Store.window:GetNamedChild("PageBrowse").results.rows[1]
+    row.handlers.OnMouseEnter(row)
+    local anchor = ItemTooltip.anchor
+    return row, anchor[2], (anchor[4] == LEFT and row:GetLeft() or row:GetRight()) + anchor[3]
+end
+Check("place: at the right edge", Store.window:GetRight(), 2341 - 12)
+Check("  room for two tooltips of the game on the left", Store.window:GetLeft() >= 2 * 416 + 20)
+local row, point, edge = Hover()
+Check("tooltip: left of the window", point == RIGHT and edge, Store.window:GetLeft() - 6)
+Check("  of the item", ItemTooltip.link, row.item.link)
+Check("  compared with what you wear", ItemTooltip.compared, true)
+row.handlers.OnMouseExit(row)
+Check("  gone again", ItemTooltip.shown, false)
+Store.window:ClearAnchors()
+Store.window:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, 30, 40)
+Store.window.handlers.OnMoveStop(Store.window)
+_, point, edge = Hover()
+Check("place: dragged to the left, the tooltip is on the right", point == LEFT and edge, Store.window:GetRight() + 6)
+Open(Game.Logout())
+Check("  stays there after the next login", Store.window:GetLeft() .. " " .. Store.window:GetTop(), "30 40")
+AT.sv.storeWindowPosition = false
+Store.PlaceWindow()
+Check("  and can be put back", Store.window:GetRight(), 2341 - 12)
+Check("  can be dragged", Store.window.movable, true)
+
+GuiRoot.rect = { 0, 0, 1920, 1080 }
+Open()
+Answer()
+Search({ category = "AllWeapons", sort = "price" })
+Hover()
+Check("tooltip: no comparison where it doesn't fit", ItemTooltip.shown and ItemTooltip.compared, false)
+
+-- Reloading the interface with the bank open
+Game.log = {}
+ReloadUI("ingame")
+Check("reload: at once when no bank is open", table.concat(Game.log, ", "), "reload ingame")
+Game.log, Game.isBankLeftOpen = {}, true
+ReloadUI("ingame")
+Check("reload: not while the bank counts as open", not table.concat(Game.log):find("reload"))
+Game.Wait(4)
+Check("  the bank is closed first", table.concat(Game.log, ", "), "ended store, reload ingame")
+
+-- Previewing items ---------------------------------------------------------------------------------------
+GuiRoot.rect = { 0, 0, 2341, 1317 }
+Game.items[10] = { name = "Oak Chair", type = ITEMTYPE_FURNISHING, quality = 3, price = 900, looks = 3 }
+Game.items[11] = { name = "Praxis: Oak Table", type = ITEMTYPE_RECIPE, quality = 3, price = 2000, looks = 1 }
+Offer(11, 10, 1, 800, 5000)
+Offer(11, 11, 1, 1500, 5000)
+Open()
+Answer()
+Search({ category = "AllItems", sort = "price" })
+local function Row(pageName, name)
+    for _, control in ipairs(Store.window:GetNamedChild("Page" .. pageName)[pageName == "Browse" and "results" or "items"].rows) do
+        if not control.hidden and control.item.name == name then return control end
+    end
+    error("no row for " .. name)
+end
+local function Leave(control) control.handlers.OnMouseExit(control) end
+local function IsMarked(control)
+    local color = Store.Widgets.COLORS.rowOn
+    return table.concat(control.background.center, " ") == table.concat(color, " ")
+end
+local function State()
+    local listed = {}
+    for i, control in ipairs(AdvancedTraderStorePageBrowse.results.rows) do listed[i] = control.hidden and "-" or control.item.id end
+    return table.concat(listed, " ") .. Store.GetSearchKey(Store.GetLastSearch()) .. Store.guildId .. tostring(Store.window:IsHidden())
+end
+
+local chair, soup = Row("Browse", "Oak Chair"), Row("Browse", "Recipe: Soup")
+local before, asked = State(), SearchCount()
+soup.handlers.OnMouseEnter(soup)
+Check("preview: no key for what has no preview", Game.Press("UI_SHORTCUT_QUINARY"), false)
+Check("  and the usual mouse pointer", Game.cursor ~= MOUSE_CURSOR_PREVIEW)
+Leave(soup)
+Game.Click(soup)
+Check("  nor a click", Game.preview == nil)
+Leave(soup)
+chair.handlers.OnMouseEnter(chair)
+Check("preview: the pointer shows it's possible", Game.cursor, MOUSE_CURSOR_PREVIEW)
+Check("  the key previews", Game.Press("UI_SHORTCUT_QUINARY") and Game.preview, "Oak Chair 1")
+Check("  beside the window, which stays", Game.previewPaddings[1] == 0 and not Store.window:IsHidden()
+    and 2341 - Game.previewPaddings[2], Store.window:GetLeft())
+Check("  in the middle of that space", Game.previewCenter[1], Store.window:GetLeft() / 2)
+Check("  the tooltip makes room", ItemTooltip.shown, false)
+Check("  the item is marked", IsMarked(chair))
+Leave(chair)
+local plan = Row("Browse", "Praxis: Oak Table")
+plan.handlers.OnMouseEnter(plan)
+Check("  no tooltip over it from another item", ItemTooltip.shown, false)
+Game.Click(plan)
+Check("  a click previews the next one, a furnishing plan", Game.preview, "Praxis: Oak Table 1")
+Check("  only that one is marked", IsMarked(plan) and not IsMarked(Row("Browse", "Oak Chair")))
+Check("  the key ends it", Game.Press("UI_SHORTCUT_QUINARY") and Game.preview == nil and IsInteractionUsingInteractCamera())
+Check("preview over: the store is as before", State() == before and SearchCount() == asked)
+Check("  the same item is marked, with its tooltip", IsMarked(plan) and ItemTooltip.shown and ItemTooltip.link, plan.item.link)
+Leave(plan)
+Check("  no key without an item", Game.Press("UI_SHORTCUT_QUINARY"), false)
+
+Game.Click(chair)
+Leave(chair)
+Game.LeaveTo("base")
+Check("escape: ends the preview, not the store", Game.preview == nil and Store.IsPageShown("browse") and State(), before)
+Game.LeaveTo("base")
+Check("  the next one closes the store", Store.IsPageShown("browse"), false)
+Game.OpenStore()
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+Game.Click(Row("Browse", "Oak Chair"))
+Game.LeaveTo("inventory")
+Check("  another menu's key still leaves the store", Game.preview == nil and Store.IsPageShown("browse"), false)
+Check("  nothing holds on to Escape", MAIN_MENU_MANAGER:HasBlockingScene(), false)
+
+Game.OpenStore()
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+Game.Click(Row("Browse", "Oak Chair"))
+Store.window:ClearAnchors()
+Store.window:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, 0, 40)
+Store.window.handlers.OnMoveStop(Store.window)
+Check("dragged: the preview goes to the other side", Game.previewPaddings[1] == Store.window:GetRight() and Game.previewPaddings[2], 0)
+Store.EndPreview()
+Store.window:ClearAnchors()
+Store.window:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, 470, 40)
+Game.Click(Row("Browse", "Oak Chair"))
+Check("no room: the window is hidden", Store.window:IsHidden())
+Check("  the whole screen is used", Game.previewPaddings[1] + Game.previewPaddings[2], 0)
+Check("  its other keys do nothing", Game.Press("UI_SHORTCUT_PRIMARY") or Game.Press("UI_SHORTCUT_SECONDARY")
+    or Game.Press("UI_SHORTCUT_NEGATIVE") or Game.Press("UI_SHORTCUT_QUATERNARY"), false)
+Check("  the key brings it back", Game.Press("UI_SHORTCUT_QUINARY") and not Store.window:IsHidden() and State(), before)
+Game.Click(Row("Browse", "Oak Chair"))
+Game.CloseStore()
+Game.OpenStore()
+Check("  also when the store was closed meanwhile", Store.window:IsHidden() or Store.IsPreviewing(), false)
+AT.sv.storeWindowPosition = false
+Store.PlaceWindow()
+
+local oldBag, oldBank = Game.bags[BAG_BACKPACK], Game.bags[BAG_BANK]
+Game.bags[BAG_BACKPACK] = { [1] = { link = Game.Link(10), count = 1 }, [2] = { link = Game.Link(1), count = 5 } }
+Store.ShowPage("sell")
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+Game.Click(AdvancedTraderStorePageSell.backpack)
+Game.Click(Row("Sell", "Dreugh Wax"))
+Leave(Row("Sell", "Dreugh Wax"))
+Check("sell: a click still picks", Game.preview == nil)
+Row("Sell", "Oak Chair").handlers.OnMouseEnter(Row("Sell", "Oak Chair"))
+Check("  the key previews", Game.Press("UI_SHORTCUT_QUINARY") and Game.preview, "Oak Chair 1")
+Check("  what's being offered stays", IsMarked(Row("Sell", "Dreugh Wax")))
+Store.EndPreview()
+Game.Click(Row("Sell", "Oak Chair"), MOUSE_BUTTON_INDEX_RIGHT)
+Game.Choose("Preview")
+Check("  so does the menu", Game.preview, "Oak Chair 1")
+Store.ShowPage("browse")
+Check("  another page ends it", Game.preview == nil and not Store.IsPreviewing())
+Game.CloseStore()
+Game.bags[BAG_BACKPACK], Game.bags[BAG_BANK] = oldBag, oldBank
+
 -- Every page fits in the window ---------------------------------------------------------------------------
 local function Outside()
     local bad = {}
@@ -785,6 +954,13 @@ local function Outside()
     end
     return table.concat(bad, ", ")
 end
+-- The numbers the pages calculate with have to be the ones in the XML.
+local function SizesDiffer()
+    local browse, sell = AdvancedTraderStorePageBrowse, AdvancedTraderStorePageSell
+    local beside = sell.panel:GetWidth() + 10 + sell.craftBag:GetLeft() + sell.craftBag:GetWidth() - sell.backpack:GetLeft() + 10 + 118 + 10
+    return browse:GetWidth() - Store.pageWidth .. " " .. browse:GetHeight() - Store.pageHeight .. " "
+        .. browse.left:GetHeight() - (Store.pageHeight - 64) .. " " .. browse.right:GetHeight() - (Store.pageHeight - 64) .. " " .. beside
+end
 for _, size in ipairs({ { 1920, 1080 }, { 1280, 800 }, { 2560, 1440 } }) do
     GuiRoot.rect = { 0, 0, size[1], size[2] }
     Open()
@@ -795,6 +971,10 @@ for _, size in ipairs({ { 1920, 1080 }, { 1280, 800 }, { 2560, 1440 } }) do
         if Game.IsWaiting() then Answer() end
     end
     Search({ category = "AllWeapons", sort = "price" })
+    Check(string.format("size %dx%d: the pages know their size", size[1], size[2]), SizesDiffer(), "0 0 0 0 786")
+    local ok, problem = pcall(Game.Arrange)
+    Game.arranging = nil
+    Check(string.format("size %dx%d: nothing else is measured during arranging", size[1], size[2]), ok or problem, true)
     Check(string.format("size %dx%d: everything is inside the window", size[1], size[2]), Outside(), "")
 end
 
