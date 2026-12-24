@@ -12,10 +12,17 @@ local Sell = {}
 Store.Sell = Sell
 
 local REFRESH_TIMER = AT.name .. "StoreBag"
+local MIN_FILTER_WIDTH = 160 -- with the spaces between all of them
 
 local page, form
-local bagId = BAG_BACKPACK
+local BAGS = {
+    { key = "backpack", bagId = BAG_BACKPACK, name = "backpack", IsAvailable = function() return true end },
+    { key = "bank", bagId = BAG_BANK, name = "bank", IsAvailable = Store.IsBankAvailable },
+    { key = "craftBag", bagId = BAG_VIRTUAL, name = "craft bag", IsAvailable = function() return HasCraftBagAccess() end },
+}
+local bag = BAGS[1]
 local filterText = ""
+local categoryCount = 0
 local category, itemType = ITEM_TYPE_DISPLAY_CATEGORY_ALL, nil -- what the icons are set to, see Groups.lua
 local sortKey, sortDescending = "total", true
 local items = {} -- as shown, so without what's in collapsed groups
@@ -100,8 +107,10 @@ local function CanList()
 end
 
 local function UpdateStatus()
-    local count, max = Store.GetListingCounts(Store.guildId)
-    page.panel.counts:SetText(count and string.format("%d of %d listings used", count, max) or "")
+    if not Store.IsAtBank() then
+        local count, max = Store.GetListingCounts(Store.guildId)
+        page.panel.counts:SetText(count and string.format("%d of %d listings used", count, max) or "")
+    end
     local canList, reason = CanList()
     form.list.SetEnabled(canList)
     form.problem:SetText(reason or "")
@@ -113,7 +122,7 @@ local function Pick(item)
         local quantity, unitPrice, from = Store.GetStartingOffer(item)
         offer = { item = item, quantity = quantity, unitPrice = unitPrice, from = from }
         Widgets.FillItemCell(form.picked, item,
-            string.format("%s in your %s", ZO_CommaDelimitNumber(item.stackCount), bagId == BAG_VIRTUAL and "craft bag" or "backpack"))
+            string.format("%s in your %s", ZO_CommaDelimitNumber(item.stackCount), bag.name))
     else
         offer = nil
     end
@@ -137,13 +146,14 @@ local function SortItems(found)
             if sortDescending then return valueA > valueB end
             return valueA < valueB
         end
+        if a.bagId ~= b.bagId then return a.bagId < b.bagId end
         return a.slotIndex < b.slotIndex
     end)
 end
 
 local function UpdateItems(stayThere)
     EVENT_MANAGER:UnregisterForUpdate(REFRESH_TIMER)
-    local found = Store.GetSellItems(bagId, filterText, category, itemType)
+    local found = Store.GetSellItems(bag.bagId, filterText, category, itemType)
     SortItems(found)
     page.header.SetSort(sortKey, sortDescending)
     local rows
@@ -200,18 +210,26 @@ local function SetCategory(newCategory, categoryName)
     page.types.SetChoices(types, itemType, categoryName)
 end
 
--- The two bags have categories of their own, so this starts with everything.
+-- In a small window the category icons get closer together, so that there's room to type a name.
+local function LayoutCategories()
+    local space = page:GetWidth() - page.panel:GetWidth() - MIN_FILTER_WIDTH
+    for _, choice in ipairs(BAGS) do space = space - page[choice.key]:GetWidth() end
+    page.categories:SetWidth(zo_clamp(space, 100, categoryCount * Widgets.ICON_STEP))
+end
+
+-- The craft bag has categories of its own, so this starts with everything.
 local function SetBag(newBag)
-    bagId = newBag
-    page.backpack.SetOn(bagId == BAG_BACKPACK)
-    page.craftBag.SetOn(bagId == BAG_VIRTUAL)
-    local categories = Store.GetItemCategories(bagId)
-    page.categories:SetWidth(#categories * Widgets.ICON_STEP)
+    bag = newBag
+    for _, other in ipairs(BAGS) do page[other.key].SetOn(other == bag) end
+    local categories = Store.GetItemCategories(bag.bagId)
+    categoryCount = #categories
+    LayoutCategories()
     page.categories.SetChoices(categories, categories[1].value)
     SetCategory(categories[1].value, categories[1].name)
 end
 
 local function ShowBag(newBag)
+    AT.sv.storeSellBag = newBag.key
     SetBag(newBag)
     Pick(nil)
     UpdateItems()
@@ -229,8 +247,13 @@ end
 -- Setting it up -------------------------------------------------------------------------------------
 
 local function SetUpItems()
-    Widgets.SetUpButton(page.backpack, function() ShowBag(BAG_BACKPACK) end)
-    Widgets.SetUpButton(page.craftBag, function() ShowBag(BAG_VIRTUAL) end)
+    for _, choice in ipairs(BAGS) do
+        Widgets.SetUpButton(page[choice.key], function() ShowBag(choice) end)
+    end
+    Widgets.AddTooltip(page.bank, function()
+        return not Store.IsBankAvailable() and "Your bank can only be reached at a banker, not at a guild trader" or nil
+    end)
+    page:SetHandler("OnRectWidthChanged", LayoutCategories)
     Widgets.SetUpIconRow(page.categories, function(value, name)
         SetCategory(value, name)
         UpdateItems()
@@ -321,12 +344,12 @@ end
 
 function Sell.SetUp(control)
     page = control
-    Widgets.FindParts(page, "Panel", "Backpack", "CraftBag", "Categories", "Types", "Filter", "Header", "Items", "None")
+    Widgets.FindParts(page, "Panel", "Backpack", "Bank", "CraftBag", "Categories", "Types", "Filter", "Header", "Items", "None")
     Widgets.FindParts(page.panel, "Form", "Hint", "Counts")
     form = page.panel.form
     SetUpItems()
     SetUpForm()
-    SetBag(BAG_BACKPACK)
+    SetBag(BAGS[1])
 
     -- Something came into the bag, was sold or moved while the page is open. In bursts, so with a pause.
     EVENT_MANAGER:RegisterForEvent(REFRESH_TIMER, EVENT_INVENTORY_SINGLE_SLOT_UPDATE, function()
@@ -339,9 +362,19 @@ function Sell.SetUp(control)
     end)
 end
 
+-- When a store opens: the bag chosen last, if it can be reached here.
+function Sell.ChooseFirstBag()
+    local first = BAGS[1]
+    for _, choice in ipairs(BAGS) do
+        if choice.key == AT.sv.storeSellBag and choice.IsAvailable() then first = choice end
+    end
+    SetBag(first)
+end
+
 function Sell.Refresh()
     page.craftBag:SetHidden(not HasCraftBagAccess())
-    if bagId == BAG_VIRTUAL and not HasCraftBagAccess() then SetBag(BAG_BACKPACK) end
+    page.bank.SetEnabled(Store.IsBankAvailable())
+    if not bag.IsAvailable() then SetBag(BAGS[1]) end
     Store.ForgetItemGroups()
     UpdateItems(true)
     -- This also tells how many listings are used, which the game only knows for the store it's in.

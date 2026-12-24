@@ -475,17 +475,144 @@ Check("listings: what others ask", Store.IsPageShown("browse") and Store.GetLast
 if Game.IsWaiting() then Answer() end
 Game.CloseStore()
 
+-- From the bank -------------------------------------------------------------------------------------------
+Game.bags = {
+    [BAG_BACKPACK] = { [0] = { link = Game.Link(9), count = 3 } }, [BAG_VIRTUAL] = {},
+    [BAG_BANK] = { [0] = { link = Game.Link(1), count = 50 }, [3] = { link = Game.Link(4), count = 1, bound = true } },
+    [BAG_SUBSCRIBER_BANK] = { [0] = { link = Game.Link(2), count = 200 }, [1] = { link = Game.Link(3), count = 1 } },
+}
+Game.stores, Game.listings = { [11] = {}, [22] = {} }, { [11] = {}, [22] = {} }
+Game.chatter = { CHATTER_START_BANK, CHATTER_START_TRADINGHOUSE }
+Check("bank: a new user starts with it", AT.defaults.storeSellBag, "bank")
+AT.sv.storeLastGuild, AT.sv.storeSellBag = 22, "bank"
+Game.log = {}
+Game.OnTalk()
+Game.OpenStore()
+page = AdvancedTraderStorePageSell
+form = page.panel.form
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+Check("bank: is what a banker's store starts with", #Store.GetSellItems(BAG_BANK) .. " " .. page.items.rows[1].item.name, "3 Rosin")
+PickRow("Rosin")
+Check("  said where it is", form.picked.note:GetText(), "200 in your bank")
+Game.Type(form.quantity, "80")
+Game.Click(form.list)
+Check("bank: the next one can be listed at once", form.picked.name:GetText() == "Dreugh Wax" and Store.Sell.CanList())
+Check("  the window stays", Store.IsPageShown("sell") and Store.IsAtBank())
+Game.Type(form.quantity, "50")
+Game.Click(form.list)
+Check("  both count as listings", Store.CountRequests("post"), 2)
+Game.Wait(4)
+Check("bank: back in the store, and in the right guild's", GetInteractionType() == INTERACTION_TRADINGHOUSE and Game.selected, 22)
+Check("  the item has been taken out", Game.bags[BAG_SUBSCRIBER_BANK][0].count, 120)
+Answer()
+Check("  and is listed before the next is fetched", #Game.listings[22] .. " " .. Game.listings[22][1].count .. " " .. Game.listings[22][1].price, "1 80 240000")
+Game.Wait(4)
+Answer()
+Check("  then that one", #Game.listings[22] .. " " .. tostring(Game.bags[BAG_BANK][0]), "2 nil")
+Answer()
+Check("  your listings are known again", #Store.GetListings(22).items, 2)
+Check("  and counted", page.panel.counts:GetText(), "2 of 30 listings used")
+Check("  the game's bank window never showed", not Game.bankWindow)
+Check("  its function is its own again", rawget(PLAYER_INVENTORY, "GetBankInventoryType") == nil)
+Check("  nothing stays behind in the backpack", #Store.GetSellItems(BAG_BACKPACK), 1)
+
+Game.isBankQuiet = true
+PickRow("Rosin")
+Game.Click(form.list)
+Game.Wait(4)
+Answer()
+Answer()
+Check("bank: also when the game doesn't say it's open", #Game.listings[22], 3)
+Game.isBankQuiet = nil
+
+Game.isBankStuck = true
+PickRow("Crafting Motif 12: Axes")
+Game.Click(form.list)
+Game.Wait(12)
+Check("bank: an item that doesn't move", LastChat():find("couldn't be moved", 1, true) ~= nil)
+Check("  the store is open again", Store.IsAtStore() and Store.CountRequests("post"), 0)
+Game.isBankStuck = nil
+
+Game.bagSize = 0
+PickRow("Crafting Motif 12: Axes")
+Game.Click(form.list)
+Check("bank: a full backpack is noticed before leaving", LastChat():find("your backpack is full", 1, true) ~= nil and not Store.IsAtBank())
+Game.bagSize = nil
+
+PickRow("Crafting Motif 12: Axes")
+Game.Click(form.list)
+Game.Wait(0.3)
+ESO_STORE_SYSTEM.keyboardRootScene:Hide()
+Check("bank: closed on the way, it says where the item is", LastChat():find("the store was closed. It's in your backpack now", 1, true) ~= nil)
+Check("  it is", #Store.GetSellItems(BAG_BACKPACK), 2)
+Check("  the store counts as closed", Store.isOpen, false)
+Game.Wait(2)
+Check("  the talk with the banker is over", Game.interaction == nil)
+Check("  and the window doesn't come back", Store.IsPageShown("sell") or Store.isOpen, false)
+Check("  and nothing is left over", rawget(PLAYER_INVENTORY, "GetBankInventoryType") == nil and not Game.bankWindow and not Store.IsAtBank())
+
+Game.OnTalk()
+Game.OpenStore()
+Check("bank: opens again", Store.IsPageShown("sell") and Store.isOpen)
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+Game.log = {}
+ESO_STORE_SYSTEM.keyboardRootScene:Hide()
+Check("  without a visit to the bank only the store is ended", table.concat(Game.log, ", "), "ended store")
+
+Game.bags[BAG_BANK][0] = { link = Game.Link(1), count = 5 }
+Game.OnTalk()
+Game.OpenStore()
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+PickRow("Dreugh Wax")
+Game.Click(form.list)
+Game.Wait(4)
+Answer()
+Answer()
+Game.log = {}
+ESO_STORE_SYSTEM.keyboardRootScene:Hide()
+Game.Wait(1)
+Check("bank: after a visit both are ended, the bank first", table.concat(Game.log, ", "), "chose line 1, ended bank")
+Check("  and the conversation is over", Game.interaction == nil)
+
+Game.bags[BAG_BANK][0] = { link = Game.Link(1), count = 5 }
+Game.OnTalk()
+Game.OpenStore()
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+PickRow("Dreugh Wax")
+Game.isDeaf = true
+Game.Click(form.list)
+Game.Wait(2)
+Check("bank: when the game ends the conversation the window closes", Store.isOpen, false)
+Game.isDeaf = nil
+Game.Wait(1)
+
+Game.Click(page.craftBag)
+Check("bank: the bag chosen last is remembered", AT.sv.storeSellBag, "craftBag")
+AT.sv.storeSellBag = "bank"
+
 -- At a trader --------------------------------------------------------------------------------------------
-Game.isKiosk, Game.chatter = true, CHATTER_START_TRADINGHOUSE
+Game.isKiosk, Game.chatter = true, { CHATTER_START_TRADINGHOUSE }
 AT.sv.storeSkipTraderDialog = true
 Game.OnTalk()
 Check("trader: straight to the store", Game.log[#Game.log], "chose line 1")
-Game.chatter = CHATTER_START_BANK
+Game.chatter = { CHATTER_START_BANK, CHATTER_START_TRADINGHOUSE }
 local before = #Game.log
 Game.OnTalk()
 Check("  not at a banker", #Game.log, before)
 Game.OpenStore()
 Check("trader: opens at the page for buying", Store.IsPageShown("browse"))
+Game.chatter = { CHATTER_START_TRADINGHOUSE }
+Game.CloseStore()
+Game.OnTalk()
+Game.OpenStore()
+Store.ShowPage("sell")
+Check("trader: no bank there, so the backpack", Store.IsBankAvailable() == false and page.items.rows[1].item.bagId, BAG_BACKPACK)
+Game.Click(page.bank)
+Check("  and it can't be chosen", AT.sv.storeSellBag, "bank")
 Game.CloseStore()
 Game.isKiosk = nil
 
@@ -604,6 +731,22 @@ Check("  back to all", Store.GetLastSearch().subcategory == nil)
 Search({ category = "AllWeapons" })
 Check("  none in a category without types", AdvancedTraderStorePageBrowseTypesChoice1:IsHidden())
 Game.CloseStore()
+
+-- The guilds are in the order of the guild menu, whatever order the store has them in.
+local guilds = Game.guilds
+Game.guilds = { { 33, "A Trader's Guild" }, { 22, "Moonlit Market" }, { 11, "Dawn Patrol" } }
+Game.stores[33], Game.listings[33] = {}, {}
+Open()
+Answer()
+local guildNames = {}
+for i, entry in ipairs(Store.window.guild.comboBox.items) do guildNames[i] = entry.name end
+Check("guilds: in the order of the guild menu, others last", table.concat(guildNames, ", "),
+    "Dawn Patrol, Moonlit Market, A Trader's Guild")
+Check("  starts with the first", Store.guildId, 11)
+Game.Click(AdvancedTraderStoreNextGuild)
+Check("  the arrow goes to the next one in the list", Store.guildId, 22)
+Game.CloseStore()
+Game.guilds = guilds
 
 -- As CraftStore and EsoTradingHub use the game's own store window, which is never made.
 Stock()

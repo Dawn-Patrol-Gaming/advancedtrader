@@ -368,12 +368,17 @@ local function HistoryCommand(text)
     PrintMeasurements(openHoles)
 end
 
--- For the client: which guild is which.
+-- For the client: which guild is which, and in what order.
 local function SaveGuildNames()
+    local order = {}
     for i = 1, GetNumGuilds() do
         local guildId = GetGuildId(i)
-        if guildId ~= 0 then AT.sv.guildNames[WorldKey(guildId)] = GetGuildName(guildId) end
+        if guildId ~= 0 then
+            AT.sv.guildNames[WorldKey(guildId)] = GetGuildName(guildId)
+            order[#order + 1] = guildId
+        end
     end
+    AT.sv.guildOrder[GetWorldName()] = table.concat(order, ",")
 end
 
 function AT.InitializeHistory()

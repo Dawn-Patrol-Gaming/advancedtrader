@@ -11,7 +11,7 @@ interface
 
 uses
   Winapi.Windows, System.SysUtils, System.Classes, System.SyncObjs, System.Generics.Collections, Trader.Log, Trader.HistoryFile, Trader.GameFiles,
-  Trader.Prices, Trader.Sites, Trader.ItemFacts, Trader.OwnSales, Trader.SiteClients, dmmain;
+  Trader.Prices, Trader.Sites, Trader.ItemFacts, Trader.SiteClients, dmmain;
 
 type
   TGuildStatus = record
@@ -29,6 +29,7 @@ type
     Busy: Boolean;
     Summary: string;
     Guilds: TArray<TGuildStatus>;
+    SalesVersion: Integer; // counts on whenever the Sales page has something new to read; 0 while the database is not ready
   end;
 
   TTraderWorker = class(TThread)
@@ -58,9 +59,7 @@ type
     FSiteTriggers: TSiteTriggers;
     FGameWatch: TGameWatch; // nil without stGameStart
     FData: TDataModuleMain;
-    FOwnSales: TArray<TOwnSaleRow>; // guarded by FStatusLock; replaced as a whole, never changed in place
-    FOwnSalesVersion: Integer; // guarded by FStatusLock
-    FOwnSalesChanged: Boolean; // sales, item names or guild names have changed since the last PublishOwnSales
+    FSalesChanged: Boolean; // sales, item names or guild names have changed since the last PublishSales
     procedure PublishStatus(ABusy: Boolean; const ASummary: string);
     function StampOf(const AFileName: string): TFileStamp;
     function WaitOrStop(AMilliseconds: Cardinal): Boolean;
@@ -71,8 +70,7 @@ type
     function LoadEsoHub(out APrices: TEsoHubPrices): Boolean;
     function LoadTtc(out APrices: TTtcPrices): Boolean;
     function GuildName(AGuildId: Int64): string;
-    procedure PublishOwnSales;
-    function OwnItemKeys: TArray<string>;
+    procedure PublishSales;
     // Returns nil when the file could not be read; the reason is in the log and in the guild's status.
     function ReadHistoryFile(const AFileName: string): THistoryFile;
     function ProcessFile(const AFileName: string; out AAdded: Integer): Boolean;
@@ -93,14 +91,12 @@ type
     procedure ReadNow;
     procedure Stop;
     function Status: TWorkerStatus;
-    // Returns False when nothing has changed since AVersion, which starts at 0 and is moved on here.
-    function OwnSales(var AVersion: Integer; out ASales: TArray<TOwnSaleRow>): Boolean;
   end;
 
 implementation
 
 uses
-  System.IOUtils, System.DateUtils, System.Types, Trader.LuaText, Trader.Market;
+  System.IOUtils, System.DateUtils, System.Types, System.Math, System.Generics.Defaults, Trader.LuaText, Trader.Market;
 
 const
   SETTLE_MS = 2000; // the game writes several files one after the other
@@ -129,7 +125,7 @@ begin
   FFacts := TAddonFacts.Create;
   FItemFacts := TItemFacts.Create;
   FStatus.Summary := 'Starting';
-  FOwnSalesChanged := True;
+  FSalesChanged := True;
   inherited Create(False);
 end;
 
@@ -173,62 +169,21 @@ begin
   end;
 end;
 
-function TTraderWorker.OwnSales(var AVersion: Integer; out ASales: TArray<TOwnSaleRow>): Boolean;
-begin
-  ASales := nil;
-  FStatusLock.Enter;
-  try
-    Result := FOwnSalesVersion <> AVersion;
-    if Result then
-    begin
-      ASales := FOwnSales;
-      AVersion := FOwnSalesVersion;
-    end; // if Result then
-  finally
-    FStatusLock.Leave;
-  end;
-end;
-
-procedure TTraderWorker.PublishOwnSales;
+procedure TTraderWorker.PublishSales;
 var
-  Stored: TArray<TOwnSale>;
-  Rows: TArray<TOwnSaleRow>;
-  I: Integer;
+  Changed: Integer;
 begin
-  if not FOwnSalesChanged then
+  if not FSalesChanged then
     Exit;
-  Stored := FData.OwnSales(0);
-  SetLength(Rows, Length(Stored));
-  for I := 0 to High(Stored) do
-  begin
-    Rows[I].SoldAt := UnixToDateTime(Stored[I].SaleTime, False);
-    Rows[I].ItemKey := Stored[I].ItemKey;
-    Rows[I].ItemName := SaleItemName(FItemFacts, Stored[I].ItemKey, Rows[I].Quality);
-    Rows[I].Quantity := Stored[I].Quantity;
-    Rows[I].Price := Stored[I].Price;
-    Rows[I].GuildId := Stored[I].GuildId;
-    Rows[I].GuildName := GuildName(Stored[I].GuildId);
-  end; // for I := 0 to High(Stored) do
-
+  Changed := FData.StoreSaleNames(FItemFacts, GuildName, FFacts.GuildPlace);
   FStatusLock.Enter;
   try
-    FOwnSales := Rows;
-    Inc(FOwnSalesVersion);
+    Inc(FStatus.SalesVersion);
   finally
     FStatusLock.Leave;
   end;
-  FOwnSalesChanged := False;
-  FLog.Detail(Format('My sales: %d', [Length(Rows)]));
-end;
-
-// Only this thread replaces FOwnSales, so it can read it without the lock.
-function TTraderWorker.OwnItemKeys: TArray<string>;
-var
-  I: Integer;
-begin
-  SetLength(Result, Length(FOwnSales));
-  for I := 0 to High(FOwnSales) do
-    Result[I] := FOwnSales[I].ItemKey;
+  FSalesChanged := False;
+  FLog.Detail(Format('Sales page: %d name(s) new or changed', [Changed]));
 end;
 
 procedure TTraderWorker.PublishStatus(ABusy: Boolean; const ASummary: string);
@@ -236,6 +191,13 @@ var
   Guilds: TArray<TGuildStatus>;
 begin
   Guilds := FGuilds.Values.ToArray;
+  TArray.Sort<TGuildStatus>(Guilds, TComparer<TGuildStatus>.Construct(
+    function(const ALeft, ARight: TGuildStatus): Integer
+    begin
+      Result := CompareValue(FFacts.GuildPlace(ALeft.GuildId), FFacts.GuildPlace(ARight.GuildId));
+      if Result = 0 then
+        Result := CompareText(ALeft.Name, ARight.Name);
+    end));
   FStatusLock.Enter;
   try
     FStatus.Busy := ABusy;
@@ -266,7 +228,7 @@ end;
 
 function TTraderWorker.LoadFacts(out ANewItems: Integer): Boolean;
 var
-  FileName, AccountsBefore: string;
+  FileName, AccountsBefore, OrderBefore: string;
   Stamp: TFileStamp;
   I, NamesBefore, Unread: Integer;
 begin
@@ -283,10 +245,12 @@ begin
   end; // if Stamp.Size = 0 then
   try
     AccountsBefore := FFacts.Accounts.Text;
+    OrderBefore := FFacts.GuildOrder;
     NamesBefore := FFacts.GuildNames.Count;
     FFacts.LoadFromFile(FileName);
     FFactsStamp := Stamp;
-    Result := (FFacts.Accounts.Text <> AccountsBefore) or (FFacts.GuildNames.Count <> NamesBefore);
+    Result := (FFacts.Accounts.Text <> AccountsBefore) or (FFacts.GuildNames.Count <> NamesBefore) or
+      (FFacts.GuildOrder <> OrderBefore);
     FLog.Detail(Format('Read %s: %d account(s), %d guild name(s)', [FileName, FFacts.Accounts.Count, FFacts.GuildNames.Count]));
     for I := 0 to FFacts.Accounts.Count - 1 do
       FLog.Detail('  Own account: @' + FFacts.Accounts[I]);
@@ -397,8 +361,8 @@ begin
 
     Stored := FData.StoreSales(History, FFacts, AddedKeys, FItemFacts);
     AAdded := Stored.Added;
-    if (Stored.Own > 0) or (Stored.MarkedOwn > 0) then
-      FOwnSalesChanged := True;
+    if (Stored.Added > 0) or (Stored.MarkedOwn > 0) then
+      FSalesChanged := True;
     Since := DateTimeToUnix(Now, False) - PRICE_DAYS * SECONDS_PER_DAY;
 
     Guild := Default(TGuildStatus);
@@ -549,7 +513,7 @@ begin
     if not Result then
       Exit; // the last price file stays; it is better than one without that site
     Content.Region := FFacts.Region;
-    Content.Market := BuildMarket(Prices, EsoHub, Ttc, FItemFacts, OwnItemKeys);
+    Content.Market := BuildMarket(Prices, EsoHub, Ttc, FItemFacts, FData.SoldItemKeys);
   finally
     Ttc.Free;
     EsoHub.Free;
@@ -561,7 +525,7 @@ begin
       '%d extreme one(s) left out). The game loads them at the next login or /reloadui.', [Length(Content.Market.Items) + 0.0,
       Content.Market.FromEsoHub + 0.0, Content.Market.FromTtc + 0.0, Content.Market.FromGuilds + 0.0, Sales + 0.0, PRICE_DAYS, Dropped]));
     if Content.Market.Open > 0 then
-      FLog.Info(Format('%.0n item(s) have no name yet, which TTC''s prices and the My sales page need. The game will be asked for %.0n of them.',
+      FLog.Info(Format('%.0n item(s) have no name yet, which TTC''s prices and the Sales page need. The game will be asked for %.0n of them.',
         [Content.Market.Open + 0.0, Length(Content.Market.Wanted) + 0.0]));
   end // if WritePriceFile(FLiveFolder, Content, Now) then
   else
@@ -589,10 +553,10 @@ begin
   if LoadFacts(NewItems) then
   begin
     AReadAll := True;
-    FOwnSalesChanged := True;
+    FSalesChanged := True;
   end; // if LoadFacts(NewItems) then
   if NewItems > 0 then
-    FOwnSalesChanged := True;
+    FSalesChanged := True;
   TotalAdded := 0;
   ReadCount := 0;
   Files := TDirectory.GetFiles(HistoryFolder(FLiveFolder), '*.dat');
@@ -614,7 +578,7 @@ begin
     end; // if ProcessFile(FileName, Added) then
   end; // for FileName in Files do
 
-  PublishOwnSales; // before the prices, which can fail when a site's file cannot be read
+  PublishSales; // before the prices, which can fail when a site's file cannot be read
   SiteStamps := CurrentSiteStamps;
   if (ReadCount > 0) or (NewItems > 0) or (SiteStamps <> FSiteStamps) then
   begin
@@ -750,7 +714,7 @@ begin
       FData.OpenDatabase(FDatabaseName);
       FData.LoadItemFacts(FItemFacts);
       FLog.Detail(Format('%d item name(s) in the database', [FItemFacts.Items.Count]));
-      PublishOwnSales; // at once, and also when the game's folder is not found
+      PublishSales; // at once, and also when the game's folder is not found
       TryProcess(True);
       WatchLoop;
     finally

@@ -117,12 +117,16 @@ end
 
 -- Guilds -------------------------------------------------------------------------------------------
 
+-- In the order of your own guild list. The store has them in another order.
 local function GetGuilds()
+    local places = {}
+    for i = 1, GetNumGuilds() do places[GetGuildId(i)] = i end
     local guilds = {}
     for i = 1, GetNumTradingHouseGuilds() do
         local guildId, guildName = GetTradingHouseGuildDetails(i)
-        guilds[i] = { value = guildId, name = guildName }
+        guilds[i] = { value = guildId, name = guildName, place = places[guildId] or GetNumGuilds() + i }
     end
+    table.sort(guilds, function(a, b) return a.place < b.place end)
     return guilds
 end
 
@@ -146,8 +150,11 @@ function Store.SelectGuild(guildId)
     if currentPage then GetPageObject(currentPage).Refresh() end
 end
 
+-- While something is fetched from the bank the store is closed for the game, so the last answer stays.
+local canSell = false
 function Store.CanSell()
-    return Store.guildId ~= nil and CanSellOnTradingHouse(Store.guildId)
+    if not Store.IsAtBank() then canSell = Store.guildId ~= nil and CanSellOnTradingHouse(Store.guildId) end
+    return canSell
 end
 
 function Store.StepGuild(offset)
@@ -310,12 +317,30 @@ end
 
 local tradingHouse = {}
 
+function Store.CloseWindow()
+    if scene:IsShowing() then SCENE_MANAGER:RequestShowLeaderBaseScene(ZO_BHSCR_INTERACT_ENDED) end
+end
+
 local function CreateScene()
     scene = ZO_InteractScene:New("advancedTraderStore", SCENE_MANAGER, {
         type = AT.name .. "Store",
         interactTypes = { INTERACTION_TRADINGHOUSE },
         OnInteractSwitch = function() tradingHouse:CloseTradingHouse() end,
+        -- The game ended the conversation, as in combat. Going to the bank can look the same for a moment.
+        OnInteractionCanceled = function()
+            if not Store.IsAtBank() then
+                Store.CloseWindow()
+                return
+            end
+            zo_callLater(function()
+                if GetInteractionType() == INTERACTION_NONE then Store.CloseWindow() end
+            end, 1000)
+        end,
     })
+    function scene:OnSceneHidden()
+        local function EndStore() ZO_InteractScene.OnSceneHidden(self) end
+        if not Store.EndBankVisits(function() tradingHouse:CloseTradingHouse() end, EndStore) then EndStore() end
+    end
     scene:AddFragmentGroup(FRAGMENT_GROUP.MOUSE_DRIVEN_UI_WINDOW)
     scene:AddFragment(FRAME_INTERACTION_STANDARD_RIGHT_PANEL_MEDIUM_LEFT_PANEL_FRAGMENT)
     scene:AddFragment(TRADING_HOUSE_WINDOW_SOUNDS)
@@ -324,6 +349,7 @@ end
 
 -- What the game calls when a store is opened and closed.
 function tradingHouse:OpenTradingHouse()
+    if Store.IsAtBank() or Store.IsLeavingBank() then return end -- only coming back from there
     if not window then
         PrepareOtherAddons()
         CreateStoreWindow()
@@ -332,12 +358,13 @@ function tradingHouse:OpenTradingHouse()
     Store.guildId = nil -- which guilds there are is usually known a moment later, with OnReady
     Store.OpenRequests()
     currentPage = nil
+    Store.Sell.ChooseFirstBag()
     Store.ShowPage(IsUnitGuildKiosk("interact") and "browse" or AT.sv.storeBankerTab)
     if Store.IsReady() then Store.OnReady() end
 end
 
 function tradingHouse:CloseTradingHouse()
-    if not Store.isOpen then return end
+    if not Store.isOpen or Store.IsAtBank() then return end
     Store.isOpen = false
     if currentPage then GetPageObject(currentPage).Hide() end
     currentPage = nil
@@ -382,6 +409,7 @@ function AT.InitializeStore()
 
     RegisterDialogs()
     Store.InitializeRequests()
+    Store.InitializeBank()
     CreateScene()
     local system = SYSTEMS:GetSystem(SYSTEM_NAME)
     system.keyboardObject, system.keyboardRootScene = tradingHouse, scene

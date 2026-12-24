@@ -6,6 +6,7 @@ uses
   Vcl.Forms,
   frmmain in 'frmmain.pas' {FormMain},
   dmmain in 'dmmain.pas' {DataModuleMain: TDataModule},
+  dmsales in 'dmsales.pas' {DataModuleSales: TDataModule},
   Trader.Worker in 'Trader.Worker.pas',
   Trader.HistoryFile in 'Trader.HistoryFile.pas',
   Trader.Prices in 'Trader.Prices.pas',
@@ -15,7 +16,7 @@ uses
   Trader.Sites in 'Trader.Sites.pas',
   Trader.Market in 'Trader.Market.pas',
   Trader.SiteClients in 'Trader.SiteClients.pas',
-  Trader.OwnSales in 'Trader.OwnSales.pas',
+  Trader.GuildSales in 'Trader.GuildSales.pas',
   Trader.Log in 'Trader.Log.pas';
 
 {$R *.res}

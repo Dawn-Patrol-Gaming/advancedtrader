@@ -27,6 +27,7 @@ store/Results.lua
 store/Searches.lua
 store/Import.lua
 store/Sales.lua
+store/Bank.lua
 store/Groups.lua
 store/Templates.xml
 store/Browse.xml

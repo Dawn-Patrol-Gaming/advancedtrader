@@ -23,10 +23,11 @@ uses
   Trader.Sites in '..\Trader.Sites.pas',
   Trader.Market in '..\Trader.Market.pas',
   Trader.SiteClients in '..\Trader.SiteClients.pas',
-  Trader.OwnSales in '..\Trader.OwnSales.pas',
+  Trader.GuildSales in '..\Trader.GuildSales.pas',
   Trader.Log in '..\Trader.Log.pas',
   Trader.Worker in '..\Trader.Worker.pas',
-  dmmain in '..\dmmain.pas' {DataModuleMain: TDataModule};
+  dmmain in '..\dmmain.pas' {DataModuleMain: TDataModule},
+  dmsales in '..\dmsales.pas' {DataModuleSales: TDataModule};
 
 type
   // Writes the file format from scratch, so the reader is not tested with its own understanding of a real file alone.
@@ -299,6 +300,9 @@ begin
     Check('own account', Facts.IsOwnAccount('Me') and Facts.IsOwnAccount('Other.One') and (not Facts.IsOwnAccount('Buyer')));
     CheckNumber('guild names', Facts.GuildNames.Count, 1);
     CheckText('guild name', Facts.GuildNames[610555], 'I''kiia "Home"');
+    CheckNumber('guild without an order', Facts.GuildPlace(610555), MaxInt);
+    Facts.LoadFromText('["guildOrder"] = '#10' { ["NA Megaserver"] = "7,610555,3", ["EU Megaserver"] = "9,7", }, ["lastPrices"] = { ["1,2"] = 5 }');
+    CheckText('guild order', Format('%d %d %d', [Facts.GuildPlace(7), Facts.GuildPlace(610555), Facts.GuildPlace(9)]), '0 1 3');
   finally
     Facts.Free;
   end;
@@ -467,52 +471,23 @@ begin
   end;
 end;
 
-procedure TestOwnSales;
+procedure TestSaleNames;
 const
   WRIT = '119694:5:1:28:194:4:48:16:26:';
 var
   Facts: TItemFacts;
-  Rows, Shown: TArray<TOwnSaleRow>;
-  Filter: TSalesFilter;
-  Totals: TSalesTotals;
   Market: TMarket;
   IsNew: Boolean;
   Quality: Integer;
-  Today: TDateTime;
-
-  procedure AddRow(ASoldAt: TDateTime; const AName: string; AQuality, AQuantity: Integer; APrice, AGuildId: Int64; const AGuild: string);
-  var
-    Row: TOwnSaleRow;
-  begin
-    Row := Default(TOwnSaleRow);
-    Row.SoldAt := ASoldAt;
-    Row.ItemName := AName;
-    Row.Quality := AQuality;
-    Row.Quantity := AQuantity;
-    Row.Price := APrice;
-    Row.GuildId := AGuildId;
-    Row.GuildName := AGuild;
-    Rows := Rows + [Row];
-  end;
-
-  function Order(AColumn: TSalesColumn; ADescending: Boolean): string;
-  var
-    Row: TOwnSaleRow;
-  begin
-    Result := '';
-    for Row in SelectSales(Rows, Filter, AColumn, ADescending) do
-      Result := Result + IntToStr(Row.Price) + ' ';
-  end;
-
 begin
   Facts := TItemFacts.Create;
   try
     CheckText('sale without a name', SaleItemName(Facts, '71198:30:1', Quality), 'Item 71198 (no name yet)');
     CheckText('writ without a name', SaleItemName(Facts, WRIT + '78000', Quality), 'Sealed writ 119694 (no name yet), 8 vouchers');
 
-    // The items the user sold are asked for first, and without TTC too.
+    // The items on the Sales page are asked for first, and without TTC too.
     Market := BuildMarket(nil, nil, nil, Facts, ['71198:30:1', WRIT + '78000', '71198:30:1']);
-    CheckText('names wanted for own sales', string.Join(' ', Market.Wanted), '71198:30:1 119694:5:1 w' + WRIT + '78000');
+    CheckText('names wanted for sold items', string.Join(' ', Market.Wanted), '71198:30:1 119694:5:1 w' + WRIT + '78000');
     CheckNumber('  open', Market.Open, 3);
 
     Facts.AddAnswer('71198:30:1;5;1;0;0;2;1;Rough Maple', IsNew);
@@ -526,49 +501,180 @@ begin
   finally
     Facts.Free;
   end;
+  CheckNumber('received', ReceivedGold(2500), 2325);
+  CheckNumber('  small price', ReceivedGold(100), 93);
+end;
 
+// The Sales page: everything it asks the database, on a database made here.
+procedure TestSalesPage(const AFolder: string);
+var
+  Data: TDataModuleMain;
+  Page: TDataModuleSales;
+  Facts: TItemFacts;
+  Filter: TSalesFilter;
+  Totals: TSalesTotals;
+  Guilds: TStringList;
+  IsNew: Boolean;
+  FileName: string;
+  Today: TDateTime;
+  Lines: TArray<string>;
+  ExportName: string;
+  GuildName: TFunc<Int64, string>;
+  GuildPlace: TFunc<Int64, Integer>;
+  FirstGuild: Int64;
+
+  procedure AddSale(ASoldAt: TDateTime; const AItemKey: string; AQuantity, APrice, AGuildId, AOwn: Integer);
+  begin
+    Data.UniConnection.ExecSQL(Format('INSERT INTO sales VALUES (''4000'', %d, %d, %d, 1, ''%s'', %d, %d, 0, %d)', [APrice, AGuildId,
+      DateTimeToUnix(ASoldAt, False), AItemKey, AQuantity, APrice, AOwn]));
+  end;
+
+  function Shown(const ASortField: string; ADescending: Boolean): string;
+  begin
+    Result := '';
+    Page.ShowSales(Filter, ASortField, ADescending);
+    while not Page.UniQuerySales.Eof do
+    begin
+      Result := Result + Page.FieldPrice.AsString + ' ';
+      Page.UniQuerySales.Next;
+    end; // while not Page.UniQuerySales.Eof do
+    Page.UniQuerySales.First;
+  end;
+
+begin
+  FileName := TPath.Combine(AFolder, 'page\sales.db');
   Today := EncodeDate(2026, 12, 23) + EncodeTime(18, 0, 0, 0);
-  AddRow(Today - 0.5, 'Rough Maple', 1, 200, 2500, 1, 'Beta');
-  AddRow(Today - 1, 'Sword of Tests', 5, 1, 100, 2, 'alpha');
-  AddRow(Today - 10, 'rough oak', 1, 200, 143, 1, 'Beta');
-  AddRow(Today - 100, 'Rough Maple', 1, 1, 8000, 2, 'alpha');
+  GuildName :=
+    function(AGuildId: Int64): string
+    begin
+      Result := 'alpha';
+      if AGuildId = 1 then
+        Result := 'I''Beta';
+    end;
+  FirstGuild := 1;
+  GuildPlace :=
+    function(AGuildId: Int64): Integer
+    begin
+      Result := 0;
+      if AGuildId <> FirstGuild then
+        Result := MaxInt;
+    end;
+  Facts := TItemFacts.Create;
+  Guilds := TStringList.Create;
+  Data := TDataModuleMain.Create(nil);
+  Page := TDataModuleSales.Create(nil);
+  try
+    Data.OpenDatabase(FileName);
+    Page.OpenDatabase(FileName);
+    Filter := Default(TSalesFilter);
+    CheckText('sales page: empty database', Shown('sold_at', True), '');
+    CheckNumber('  totals', Page.Totals(Filter).Price, 0);
 
-  // 2,325 gold for 2,500 is what a real mail held.
-  CheckNumber('received', Rows[0].Received, 2325);
-  CheckNumber('  small price', Rows[1].Received, 93);
-  CheckText('per unit', SaleCellText(Rows[0], scPricePerUnit), '13');
-  CheckText('  under one gold', SaleCellText(Rows[2], scPricePerUnit), '< 1');
+    Facts.AddAnswer('1:30:1;5;1;0;0;1;1;Rough Maple', IsNew);
+    Facts.AddAnswer('2:30:1;5;1;0;0;5;1;Knight''s Sword: 50% & more', IsNew);
+    Facts.AddAnswer('3:30:1;5;1;0;0;1;1;rough oak', IsNew);
+    AddSale(Today - 0.5, '1:30:1', 200, 2500, 1, 1);
+    AddSale(Today - 1, '2:30:1', 1, 100, 2, 1);
+    AddSale(Today - 10, '3:30:1', 200, 143, 1, 1);
+    AddSale(Today - 100, '1:30:1', 1, 8000, 2, 0);
+    CheckNumber('names stored', Data.StoreSaleNames(Facts, GuildName, GuildPlace), 5);
+    CheckNumber('  and only when they change', Data.StoreSaleNames(Facts, GuildName, GuildPlace), 0);
+    CheckText('sold items, own first', string.Join(' ', Data.SoldItemKeys), '1:30:1 2:30:1 3:30:1');
 
-  Filter := Default(TSalesFilter);
-  CheckText('newest first', Order(scSoldAt, True), '2500 100 143 8000 ');
-  CheckText('oldest first', Order(scSoldAt, False), '8000 143 100 2500 ');
-  CheckText('by item, same name newest first', Order(scItem, False), '2500 8000 143 100 ');
-  CheckText('  and backwards', Order(scItem, True), '100 143 2500 8000 ');
-  CheckText('by price', Order(scPrice, True), '8000 2500 143 100 ');
-  CheckText('by price per unit', Order(scPricePerUnit, True), '8000 100 2500 143 ');
-  CheckText('by quality', Order(scQuality, True), '100 2500 143 8000 ');
-  CheckText('by guild, whatever the case', Order(scGuild, False), '100 8000 2500 143 ');
+    CheckText('newest first', Shown('sold_at', True), '2500 100 143 8000 ');
+    // 2,325 gold for 2,500 is what a real mail held.
+    CheckText('  item', Page.FieldItemName.DisplayText, 'Rough Maple');
+    CheckText('  quality', Page.FieldQualityName.DisplayText, 'Normal');
+    CheckText('  price', Page.FieldPrice.DisplayText, '2,500');
+    CheckText('  per unit', Page.FieldPerUnit.DisplayText, '13');
+    CheckText('  received', Page.FieldReceived.DisplayText, '2,325');
+    CheckText('  guild', Page.FieldGuildName.DisplayText, 'I''Beta');
+    Check('  time', Abs(Page.FieldSoldAt.AsDateTime - (Today - 0.5)) < 1 / SecsPerDay, Page.FieldSoldAt.DisplayText);
+    CheckText('oldest first', Shown('sold_at', False), '8000 143 100 2500 ');
+    CheckText('  what others received is not shown', Page.FieldReceived.DisplayText, '');
+    CheckText('by item, same name newest first', Shown('item_name', False), '100 2500 8000 143 ');
+    CheckText('by quality', Shown('quality_name', True), '100 2500 143 8000 ');
+    CheckText('by quantity', Shown('quantity', True), '2500 143 100 8000 ');
+    CheckText('by price', Shown('price', True), '8000 2500 143 100 ');
+    CheckText('by price per unit', Shown('per_unit', False), '143 2500 100 8000 ');
+    CheckText('  under one gold', Page.FieldPerUnit.DisplayText, '< 1');
+    CheckText('by received', Shown('received', True), '2500 143 100 8000 ');
+    CheckText('by guild, whatever the case', Shown('guild_name', False), '100 8000 2500 143 ');
 
-  Filter.Since := PeriodStart(spToday, Today);
-  CheckText('today', Order(scSoldAt, True), '2500 ');
-  Filter.Since := PeriodStart(spLast7Days, Today);
-  CheckText('last 7 days', Order(scSoldAt, True), '2500 100 ');
-  Filter.Since := PeriodStart(spLast30Days, Today);
-  CheckText('last 30 days', Order(scSoldAt, True), '2500 100 143 ');
-  Filter.Since := PeriodStart(spAll, Today);
-  CheckText('all', Order(scSoldAt, True), '2500 100 143 8000 ');
-  Filter.GuildId := 2;
-  CheckText('one guild', Order(scSoldAt, True), '100 8000 ');
-  Filter.GuildId := 0;
-  Filter.Search := '  ROUGH ';
-  CheckText('search', Order(scSoldAt, True), '2500 143 8000 ');
-  Filter.Search := 'maple rough';
-  Shown := SelectSales(Rows, Filter, scSoldAt, True);
-  Totals := TotalSales(Shown);
-  CheckNumber('search for two words', Totals.Sales, 2);
-  CheckNumber('  total', Totals.Price, 10500);
-  CheckNumber('  received', Totals.Received, 2325 + 7440);
-  CheckNumber('nothing sold', TotalSales(nil).Sales, 0);
+    Totals := Page.Totals(Filter);
+    CheckNumber('totals: sales', Totals.Sales, 4);
+    CheckNumber('  gold', Totals.Price, 10743);
+    CheckNumber('  own sales', Totals.OwnSales, 3);
+    CheckNumber('  own gold', Totals.OwnPrice, 2743);
+    CheckNumber('  received', Totals.Received, 2325 + 93 + 133);
+
+    Filter.Since := PeriodStart(spToday, Today);
+    CheckText('today', Shown('sold_at', True), '2500 ');
+    Filter.Since := PeriodStart(spLast7Days, Today);
+    CheckText('last 7 days', Shown('sold_at', True), '2500 100 ');
+    Filter.Since := PeriodStart(spLast30Days, Today);
+    CheckText('last 30 days', Shown('sold_at', True), '2500 100 143 ');
+    Filter.Since := PeriodStart(spAll, Today);
+    CheckText('all', Shown('sold_at', True), '2500 100 143 8000 ');
+    Filter.GuildId := 2;
+    CheckText('one guild', Shown('sold_at', True), '100 8000 ');
+    Filter.OnlyOwn := True;
+    CheckText('  only own sales', Shown('sold_at', True), '100 ');
+    Filter.GuildId := 0;
+    CheckText('only own sales', Shown('sold_at', True), '2500 100 143 ');
+    Filter.OnlyOwn := False;
+    Filter.Search := '  ROUGH ';
+    CheckText('search', Shown('sold_at', True), '2500 143 8000 ');
+    Filter.Search := 'maple rough';
+    CheckText('search for two words', Shown('sold_at', True), '2500 8000 ');
+    CheckNumber('  totals', Page.Totals(Filter).Price, 10500);
+    Filter.Search := 'knight''s 50% & sword:';
+    CheckText('search with signs that mean something in SQL', Shown('sold_at', True), '100 ');
+    CheckNumber('  totals', Page.Totals(Filter).Price, 100);
+    Filter.Search := '%';
+    CheckText('  a percent sign is just that', Shown('sold_at', True), '100 ');
+
+    Page.ListGuilds(Guilds);
+    CheckText('guilds in the order of the game''s menu', Guilds.CommaText, 'I''Beta,alpha');
+    CheckNumber('  with their id', NativeInt(Guilds.Objects[0]), 1);
+    FirstGuild := 2;
+    CheckNumber('  another order is stored', Data.StoreSaleNames(Facts, GuildName, GuildPlace), 2);
+    Guilds.Clear;
+    Page.ListGuilds(Guilds);
+    CheckText('  and shown', Guilds.CommaText, 'alpha,I''Beta');
+
+    // The page stays open while the worker writes.
+    Filter.Search := '';
+    Page.ShowSales(Filter, 'sold_at', True);
+    AddSale(Today, '4:30:1', 1, 7, 1, 0);
+    CheckNumber('writing while the page is open', Data.StoreSaleNames(Facts, GuildName, GuildPlace), 1);
+    CheckText('  shown the next time', Shown('sold_at', True), '7 2500 100 143 8000 ');
+    CheckText('  item without a name', Page.FieldItemName.DisplayText, 'Item 4 (no name yet)');
+
+    // Export: what the page shows, in its order.
+    Data.UniConnection.ExecSQL('UPDATE item_names SET name = ''Röugh, "Red" Maple'' WHERE item_key = ''4:30:1''');
+    ExportName := TPath.Combine(AFolder, 'page\sales.csv');
+    Page.ShowSales(Filter, 'sold_at', True);
+    Page.UniQuerySales.Next;
+    CheckNumber('export: all that is shown', Page.ExportSales(ExportName), 5);
+    CheckNumber('  the grid stays where it was', Page.FieldPrice.AsLargeInt, 2500);
+    CheckText('  marked as UTF-8', IntToHex(TFile.ReadAllBytes(ExportName)[0]) + IntToHex(TFile.ReadAllBytes(ExportName)[1]), 'EFBB');
+    Lines := TFile.ReadAllLines(ExportName, TEncoding.UTF8);
+    CheckText('  headings', Lines[0], 'Sold,Item,Quality,Quantity,Price,Price per unit,Received,Guild,My sale');
+    CheckText('  comma, quotes and umlaut in a name', Lines[1], '2026-12-23 18:00:00,"Röugh, ""Red"" Maple",,1,7,7,,I''Beta,No');
+    CheckText('  an own sale', Lines[2], '2026-12-23 06:00:00,Rough Maple,Normal,200,2500,12.5,2325,I''Beta,Yes');
+    CheckNumber('  a line for each', Length(Lines), 6);
+    Filter.OnlyOwn := True;
+    Page.ShowSales(Filter, 'price', False);
+    Page.ExportSales(ExportName);
+    CheckNumber('  the filter counts, and the file is replaced', Length(TFile.ReadAllLines(ExportName)),
+      Page.Totals(Filter).Sales + 1);
+  finally
+    Page.Free;
+    Data.Free;
+    Guilds.Free;
+    Facts.Free;
+  end;
 end;
 
 procedure TestStoreAndPriceFile(const AFolder: string);
@@ -607,8 +713,7 @@ begin
     CheckNumber('same file again adds nothing', Stored.Added, 0);
     CheckNumber('all known', Stored.AlreadyKnown, 4);
     CheckNumber('own sale recognized later', Stored.MarkedOwn, 1);
-    CheckNumber('own sales', Length(Data.OwnSales(0)), 1);
-    CheckText('  item', Data.OwnSales(0)[0].ItemKey, '71198:30:1');
+    CheckText('the own sale is asked for first', Data.SoldItemKeys[0], '71198:30:1');
     CheckNumber('guild count', Data.CountGuildSales('4000', 610555), 4);
 
     // Everything still there after closing and opening again.
@@ -617,8 +722,10 @@ begin
     CheckNumber('after reopening: nothing new', Stored.Added, 0);
     CheckNumber('  own mark kept', Stored.MarkedOwn, 0);
 
-    // A database of the first version has no table for item names.
+    // A database of the first version has neither the game's answers nor the names for the Sales page.
     Data.UniConnection.ExecSQL('DROP TABLE item_facts');
+    Data.UniConnection.ExecSQL('DROP TABLE item_names');
+    Data.UniConnection.ExecSQL('DROP TABLE guild_names');
     Data.UniConnection.ExecSQL('PRAGMA user_version = 1');
     Data.OpenDatabase(TPath.Combine(AFolder, 'db\sales.db'));
     CheckNumber('first version database: sales kept', Data.CountGuildSales('4000', 610555), 4);
@@ -633,6 +740,15 @@ begin
       ItemFacts := TItemFacts.Create;
       Data.LoadItemFacts(ItemFacts);
       CheckNumber('answers loaded', ItemFacts.Items.Count + ItemFacts.Writs.Count, 2);
+      Check('names for the Sales page after the upgrade', Data.StoreSaleNames(ItemFacts,
+        function(AGuildId: Int64): string
+        begin
+          Result := 'Guild';
+        end,
+        function(AGuildId: Int64): Integer
+        begin
+          Result := 0;
+        end) > 1);
     finally
       Answers.Free;
       ItemFacts.Free;
@@ -1004,7 +1120,8 @@ var
   Worker: TTraderWorker;
   Lines: string;
   Triggers, SalesVersion: Integer;
-  Sales: TArray<TOwnSaleRow>;
+  Page: TDataModuleSales;
+  Filter: TSalesFilter;
 
   procedure WriteFile(const AName, AText: string);
   begin
@@ -1058,25 +1175,28 @@ begin
   TFile.WriteAllBytes(TPath.Combine(Live, 'GuildHistory\4000_1_1_610555.dat'), SampleFile(DateTimeToUnix(Now, False)));
 
   Log := TTraderLog.Create;
+  Page := TDataModuleSales.Create(nil);
   Worker := TTraderWorker.Create(Log, Live, TPath.Combine(AFolder, 'worker\sales.db'));
   try
     WaitFor('prices at the start', 'p["71198:30:1"]="Pr59-58-60s120Hr58-60s120Ga', False);
     WaitFor('watching', 'Watching', True);
-    SalesVersion := 0;
-    Check('worker: own sales handed over', Worker.OwnSales(SalesVersion, Sales));
-    CheckNumber('  none while the account is not known', Length(Sales), 0);
-    Check('  and only once', not Worker.OwnSales(SalesVersion, Sales));
+    Filter := Default(TSalesFilter);
+    Page.OpenDatabase(TPath.Combine(AFolder, 'worker\sales.db'));
+    SalesVersion := Worker.Status.SalesVersion;
+    Check('worker: sales ready for the page', SalesVersion > 0);
+    CheckNumber('  everyone''s', Page.Totals(Filter).Sales, 4);
+    CheckNumber('  none is the user''s while the account is not known', Page.Totals(Filter).OwnSales, 0);
     WriteFile('SavedVariables\AdvancedTrader.lua', '["@Me"] = { ["itemFacts"] = { [1] = "' + SAMPLE_ANSWERS + '", } }');
     Trigger;
     WaitFor('TTC''s prices once the game has named the items', 'p["71198:30:1"]="Pr63.25-58-75s1603Tr60-75s1483Hr58-60s120Ga', False);
-    Check('worker: own sales change with the account', Worker.OwnSales(SalesVersion, Sales) and (Length(Sales) = 1));
-    if Length(Sales) = 1 then
-    begin
-      CheckText('  item', Sales[0].ItemName, 'Rough "Test" Maple');
-      CheckText('  guild without a name', Sales[0].GuildName, 'Guild 610555');
-      CheckNumber('  price', Sales[0].Price, 2500);
-      Check('  local time', Abs(Sales[0].SoldAt - Now) < 5 / MinsPerDay, DateTimeToStr(Sales[0].SoldAt));
-    end; // if Length(Sales) = 1 then
+    Check('worker: sales change with the account', Worker.Status.SalesVersion > SalesVersion);
+    CheckNumber('  own ones', Page.Totals(Filter).OwnSales, 1);
+    Filter.OnlyOwn := True;
+    Page.ShowSales(Filter, 'sold_at', True);
+    CheckText('  item', Page.FieldItemName.AsString, 'Rough "Test" Maple');
+    CheckText('  guild without a name', Page.FieldGuildName.AsString, 'Guild 610555');
+    CheckNumber('  price', Page.FieldPrice.AsLargeInt, 2500);
+    Check('  local time', Abs(Page.FieldSoldAt.AsDateTime - Now) < 5 / MinsPerDay, Page.FieldSoldAt.DisplayText);
     WriteFile(HubName, Copy(SAMPLE_HUB, 1, 400));
     Trigger;
     WaitFor('half a file is noticed', 'Could not read ESO-Hub', True);
@@ -1086,6 +1206,7 @@ begin
     WaitFor('new prices of a site', 'p["71198:30:1"]="Pr63-57-75s1603Tr60-75s1483Hr57-60s120Ga', False);
   finally
     Worker.Free;
+    Page.Free;
     Log.Free;
   end;
 end;
@@ -1203,7 +1324,8 @@ begin
       TestPrices;
       TestFacts;
       TestSites;
-      TestOwnSales;
+      TestSaleNames;
+      TestSalesPage(Folder);
       TestStoreAndPriceFile(Folder);
       TestWorker(Folder); // continues with the folder of the test before
     end; // if Wanted('data') then

@@ -165,15 +165,22 @@
                 </Backdrop>
 
                 <Control name="$(parent)Backpack" inherits="AdvancedTrader_Button">
-                    <Dimensions x="96" y="32"/>
+                    <Dimensions x="90" y="32"/>
                     <Anchor point="TOPLEFT" relativeTo="$(parent)Panel" relativePoint="TOPRIGHT" offsetX="10"/>
                     <Controls>
                         <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="Backpack"/>
                     </Controls>
                 </Control>
-                <Control name="$(parent)CraftBag" inherits="AdvancedTrader_Button">
-                    <Dimensions x="96" y="32"/>
+                <Control name="$(parent)Bank" inherits="AdvancedTrader_Button">
+                    <Dimensions x="66" y="32"/>
                     <Anchor point="LEFT" relativeTo="$(parent)Backpack" relativePoint="RIGHT" offsetX="6"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="Bank"/>
+                    </Controls>
+                </Control>
+                <Control name="$(parent)CraftBag" inherits="AdvancedTrader_Button">
+                    <Dimensions x="90" y="32"/>
+                    <Anchor point="LEFT" relativeTo="$(parent)Bank" relativePoint="RIGHT" offsetX="6"/>
                     <Controls>
                         <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="Craft bag"/>
                     </Controls>

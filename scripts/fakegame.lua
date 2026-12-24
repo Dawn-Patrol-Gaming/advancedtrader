@@ -22,6 +22,7 @@ for i, name in ipairs({ "NORMAL", "MAGIC", "ARCANE", "ARTIFACT", "LEGENDARY" }) 
     rawset(_G, "ITEM_DISPLAY_QUALITY_" .. name, i)
 end
 CURT_MONEY, BAG_BACKPACK, BAG_VIRTUAL, ITEM_TRAIT_TYPE_NONE = 1, 1, 5, 0
+BAG_BANK, BAG_SUBSCRIBER_BANK = 2, 6
 TRADING_HOUSE_RESULT_SUCCESS = 0
 
 -- Lua and small helpers of the game -------------------------------------------------------------------
@@ -162,11 +163,11 @@ function CanItemLinkBeUsedToLearn() return false end
 function GetChampionPointsPlayerProgressionCap() return 160 end
 
 -- Bags: Game.bags[bagId][slotIndex] = { link, count, bound, locked }
-Game.bags = { [BAG_BACKPACK] = {}, [BAG_VIRTUAL] = {} }
+Game.bags = { [BAG_BACKPACK] = {}, [BAG_VIRTUAL] = {}, [BAG_BANK] = {}, [BAG_SUBSCRIBER_BANK] = {} }
 local function Slot(bagId, slotIndex) return Game.bags[bagId][slotIndex] end
 function ZO_GetNextBagSlotIndex(bagId, slotIndex)
     local slots = {}
-    for index in pairs(Game.bags[bagId]) do slots[#slots + 1] = index end
+    for index in pairs(Game.bags[bagId] or {}) do slots[#slots + 1] = index end
     table.sort(slots)
     for _, index in ipairs(slots) do if not slotIndex or index > slotIndex then return index end end
 end
@@ -191,6 +192,9 @@ function FindFirstEmptySlotInBag(bagId)
 end
 function CallSecureProtected(name, fromBag, fromSlot, toBag, toSlot, count)
     assert(name == "RequestMoveItem")
+    local isFromBank = fromBag == BAG_BANK or fromBag == BAG_SUBSCRIBER_BANK
+    assert(isFromBank == (Game.interaction == INTERACTION_BANK), "the bank gives out things only while it's open")
+    if Game.isBankStuck then return end
     local from = Slot(fromBag, fromSlot)
     Game.bags[toBag][toSlot] = { link = from.link, count = count }
     from.count = from.count - count
@@ -220,8 +224,12 @@ function Game.CloseStore()
     ESO_STORE_SYSTEM.keyboardObject:CloseTradingHouse()
     listed = {}
 end
-function GetInteractionType() return Game.interaction end
+function GetInteractionType() return Game.interaction or INTERACTION_NONE end
 function IsUnitGuildKiosk() return Game.isKiosk == true end
+-- The guilds you're in, in the order of the guild menu.
+Game.myGuilds = { 11, 22 }
+function GetNumGuilds() return #Game.myGuilds end
+function GetGuildId(i) return Game.myGuilds[i] end
 function GetNumTradingHouseGuilds() return #Game.guilds end
 function GetTradingHouseGuildDetails(i) return Game.guilds[i][1], Game.guilds[i][2] end
 function GetSelectedTradingHouseGuildId() return Game.selected end
@@ -933,19 +941,62 @@ function Scene:AddFragmentGroup() end
 function Scene:RegisterCallback(_, callback) self.callback = callback end
 function Scene:IsShowing() return self.showing == true end
 function Scene:Show() self.showing = true self.callback(nil, SCENE_SHOWING) Game.window():SetHidden(false) end
-function Scene:Hide() self.showing = false self.callback(nil, SCENE_HIDING) end
+function Scene:Hide() self.showing = false self.callback(nil, SCENE_HIDING) self:OnSceneHidden() end
+function Scene:OnSceneHidden() EndInteraction(INTERACTION_TRADINGHOUSE) end
 function Game.window() return AdvancedTrader.Store.window end
-ZO_InteractScene = { New = function() return setmetatable({}, Scene) end }
+ZO_InteractScene = { OnSceneHidden = Scene.OnSceneHidden, New = function(_, _, _, info)
+    return setmetatable({ info = info }, Scene)
+end }
 ZO_FadeSceneFragment = { New = function() return {} end }
 FRAGMENT_GROUP = {}
 SCENE_MANAGER = { Hide = function()
     if ESO_STORE_SYSTEM.keyboardRootScene:IsShowing() then ESO_STORE_SYSTEM.keyboardRootScene:Hide() end
 end }
+SCENE_MANAGER.RequestShowLeaderBaseScene = SCENE_MANAGER.Hide
 ESO_STORE_SYSTEM = {}
 SYSTEMS = { GetSystem = function() return ESO_STORE_SYSTEM end }
-INTERACT_WINDOW = { RegisterCallback = function(_, _, callback) Game.OnTalk = callback end }
-function GetChatterOption() return "Guild Store", Game.chatter end
-function SelectChatterOption(i) table.insert(Game.log, "chose line " .. i) end
+local onTalk = {}
+INTERACT_WINDOW = { RegisterCallback = function(_, _, callback) table.insert(onTalk, callback) end }
+function Game.OnTalk() for _, callback in ipairs(onTalk) do callback() end end
+-- Game.chatter: the types of the lines in the dialog. With a store or bank open already, a line opens the other
+-- one a moment later, and the first one closes.
+function GetChatterOptionCount() return #Game.chatter end
+function GetChatterOption(i) return "Line " .. i, Game.chatter[i] end
+local function CloseOpenOne()
+    if Game.interaction == INTERACTION_TRADINGHOUSE then
+        Game.interaction, listed = INTERACTION_NONE, {}
+        ESO_STORE_SYSTEM.keyboardObject:CloseTradingHouse()
+    end
+    Game.interaction = INTERACTION_NONE
+end
+function SelectChatterOption(i)
+    table.insert(Game.log, "chose line " .. i)
+    if not Game.interaction then return end
+    CloseOpenOne()
+    ESO_STORE_SYSTEM.keyboardRootScene.info.OnInteractionCanceled()
+    if Game.isDeaf then return end
+    zo_callLater(function()
+        if Game.chatter[i] == CHATTER_START_BANK then
+            Game.interaction = INTERACTION_BANK
+            if Game.isBankQuiet then return end
+            Game.Fire(EVENT_OPEN_BANK, BAG_BANK)
+            Game.bankWindow = Game.bankWindow or PLAYER_INVENTORY:GetBankInventoryType() ~= nil
+        else
+            Game.interaction, Game.selected = INTERACTION_TRADINGHOUSE, Game.guilds[1][1]
+            ESO_STORE_SYSTEM.keyboardObject:OpenTradingHouse()
+            local scene = ESO_STORE_SYSTEM.keyboardRootScene
+            if not scene:IsShowing() then scene:Show() end
+            Game.Fire(EVENT_TRADING_HOUSE_STATUS_RECEIVED)
+        end
+    end, 200)
+end
+function EndInteraction(interactionType)
+    if Game.interaction ~= interactionType then return end
+    table.insert(Game.log, "ended " .. (interactionType == INTERACTION_BANK and "bank" or "store"))
+    CloseOpenOne()
+    Game.interaction = nil
+end
+PLAYER_INVENTORY = setmetatable({}, { __index = { GetBankInventoryType = function() return "bank" end } })
 for _, name in ipairs({ "AwesomeGuildStore", "AwesomeGuildStore_Data", "AdvancedTraderSearchesVars", "AdvancedTraderData",
     "TRADING_HOUSE", "EsoTradingHub", "AutoCategory" }) do
     Game.missing[name] = true
@@ -959,7 +1010,7 @@ function Game.MakeAutoCategory(rules)
     function auto:MatchCategoryRules(bagId, slotIndex)
         self.asked = self.asked + 1
         local rule = rules[GetItemLinkItemType(Game.bags[bagId][slotIndex].link)]
-        local bagType = bagId == BAG_VIRTUAL and 4 or 1
+        local bagType = bagId == BAG_VIRTUAL and 4 or bagId == BAG_BACKPACK and 1 or 2
         if not rule then return false, "", 0, 0, bagType, false end
         return true, rule[1], 0, rule[2], bagType, rule[3]
     end
@@ -974,6 +1025,7 @@ function Game.Login(saved, options)
     saved = saved or {}
     Game.events, Game.updates, Game.chat, Game.log = {}, {}, {}, {}
     Game.interaction, pending, Game.cooldown, Game.selected, listed = nil, nil, 0, nil, {}
+    Game.chatter, onTalk = {}, {}
     for _, control in ipairs(Game.controls) do if control.controlName then rawset(_G, control.controlName, nil) end end
     Game.fonts, Game.templates = {}, {}
     Game.controls, ESO_STORE_SYSTEM.keyboardObject, ESO_STORE_SYSTEM.keyboardRootScene = {}, nil, nil

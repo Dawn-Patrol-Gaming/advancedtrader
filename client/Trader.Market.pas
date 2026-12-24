@@ -38,9 +38,9 @@ type
 function EncodeResult(const ATtc, AEsoHub: TSourcePrice; const AGuild: TGuildPrice): string;
 
 // AEsoHub and ATtc may be nil.
-// AOwnKeys: the items the user has sold; the game is asked for their names first.
+// ASoldKeys: the items on the Sales page; the game is asked for their names first, in this order.
 function BuildMarket(const AGuild: TArray<TGuildPrice>; AEsoHub: TEsoHubPrices; ATtc: TTtcPrices; AFacts: TItemFacts;
-  const AOwnKeys: TArray<string> = nil): TMarket;
+  const ASoldKeys: TArray<string> = nil): TMarket;
 
 implementation
 
@@ -255,7 +255,7 @@ begin
 end;
 
 function BuildMarket(const AGuild: TArray<TGuildPrice>; AEsoHub: TEsoHubPrices; ATtc: TTtcPrices; AFacts: TItemFacts;
-  const AOwnKeys: TArray<string> = nil): TMarket;
+  const ASoldKeys: TArray<string> = nil): TMarket;
 var
   Guild: TDictionary<string, TGuildPrice>;
   Writs: TDictionary<string, TSourcePrice>;
@@ -316,8 +316,8 @@ begin
     SortLines(Lines);
     Result.Items := Lines.ToArray;
 
-    // Names are needed to find an item in TTC's file, and to show the user's own sales; the latter come first.
-    Questions := AOwnKeys;
+    // Names are needed to find an item in TTC's file, and to show the guilds' sales; the latter come first.
+    Questions := ASoldKeys;
     if Assigned(ATtc) then
     begin
       Result.Writs := WritLines(Writs);

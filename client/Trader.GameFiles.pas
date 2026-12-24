@@ -21,8 +21,11 @@ type
   private
     FAccounts: TStringList;
     FGuildNames: TDictionary<Int64, string>;
+    FGuildOrder: TList<Int64>;
+    FGuildOrderText: string;
     FItemAnswers: TStringList;
     FRegion: string;
+    procedure ReadGuildOrder(const AText: string);
     procedure ReadItemAnswers(const AData: TBytes);
   public
     constructor Create;
@@ -30,8 +33,11 @@ type
     procedure LoadFromText(const AText: string);
     procedure LoadFromFile(const AFileName: string);
     function IsOwnAccount(const AName: string): Boolean;
+    // Place in the game's guild menu, from 0; guilds that are not in it come after all others.
+    function GuildPlace(AGuildId: Int64): Integer;
     property Accounts: TStringList read FAccounts; // without the @
     property GuildNames: TDictionary<Int64, string> read FGuildNames;
+    property GuildOrder: string read FGuildOrderText; // changes when the order does
     // The addon's answers about items; see Trader.ItemFacts.
     property ItemAnswers: TStringList read FItemAnswers;
     property Region: string read FRegion; // NA or EU; NA until the addon has saved something
@@ -257,6 +263,7 @@ begin
   inherited Create;
   FAccounts := TStringList.Create(dupIgnore, True, False);
   FGuildNames := TDictionary<Int64, string>.Create;
+  FGuildOrder := TList<Int64>.Create;
   FItemAnswers := TStringList.Create;
   FRegion := DEFAULT_REGION;
 end;
@@ -264,6 +271,7 @@ end;
 destructor TAddonFacts.Destroy;
 begin
   FItemAnswers.Free;
+  FGuildOrder.Free;
   FGuildNames.Free;
   FAccounts.Free;
   inherited Destroy;
@@ -285,11 +293,37 @@ begin
     Name := Match.Groups[2].Value.Replace('\"', '"').Replace('\\', '\');
     FGuildNames.AddOrSetValue(StrToInt64(Match.Groups[1].Value), Name);
   end; // for Match in TRegEx.Matches(...) do
+  ReadGuildOrder(AText);
   if AText.Contains('["EU Megaserver') and (not AText.Contains('["NA Megaserver')) then
     FRegion := 'EU'
   else
     FRegion := DEFAULT_REGION;
   ReadItemAnswers(TEncoding.UTF8.GetBytes(AText));
+end;
+
+// ["guildOrder"] = { ["NA Megaserver"] = "610555,528827" }, once per account
+procedure TAddonFacts.ReadGuildOrder(const AText: string);
+var
+  Block, Server: TMatch;
+  Id: string;
+begin
+  FGuildOrder.Clear;
+  FGuildOrderText := EmptyStr;
+  for Block in TRegEx.Matches(AText, '\["guildOrder"\]\s*=\s*\{([^}]*)\}') do
+    for Server in TRegEx.Matches(Block.Groups[1].Value, '"([\d,]+)"') do
+    begin
+      FGuildOrderText := FGuildOrderText + Server.Groups[1].Value + ';';
+      for Id in Server.Groups[1].Value.Split([','], TStringSplitOptions.ExcludeEmpty) do
+        if not FGuildOrder.Contains(StrToInt64(Id)) then
+          FGuildOrder.Add(StrToInt64(Id));
+    end; // for Server in TRegEx.Matches(...) do
+end;
+
+function TAddonFacts.GuildPlace(AGuildId: Int64): Integer;
+begin
+  Result := FGuildOrder.IndexOf(AGuildId);
+  if Result < 0 then
+    Result := MaxInt;
 end;
 
 // ["itemFacts"] = { [1] = "answer^answer^...", [2] = ... }, once per account

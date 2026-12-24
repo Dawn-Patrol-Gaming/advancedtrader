@@ -1,15 +1,15 @@
 unit frmmain;
 
 {
-  frmmain - tray icon, log, own sales, guild overview and options. All work is done by the worker thread (Trader.Worker); a timer takes over
-  its messages, its status and the sales.
+  frmmain - tray icon, log, sales, guild overview and options. All work is done by the worker thread (Trader.Worker); a timer takes over
+  its messages and its status. The Sales page reads the database itself (dmsales).
 }
 
 interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls,
-  Vcl.ExtCtrls, Vcl.Menus, options_comp, Trader.Log, Trader.OwnSales, Trader.Worker, Trader.SiteClients;
+  Vcl.ExtCtrls, Vcl.Menus, Vcl.Grids, Vcl.DBGrids, Data.DB, options_comp, Trader.Log, Trader.Worker, Trader.SiteClients, dmsales;
 
 type
   TFormMain = class(TForm)
@@ -26,8 +26,11 @@ type
     PanelSalesFilter: TPanel;
     ComboBoxPeriod: TComboBox;
     ComboBoxGuild: TComboBox;
+    CheckBoxOnlyOwn: TCheckBox;
     EditSearch: TEdit;
-    ListViewSales: TListView;
+    ButtonExport: TButton;
+    DBGridSales: TDBGrid;
+    DataSourceSales: TDataSource;
     PanelSalesTotal: TPanel;
     ListViewGuilds: TListView;
     CheckBoxVerbose: TCheckBox;
@@ -51,6 +54,7 @@ type
     TimerRefresh: TTimer;
     Options: TOptionObject;
     FileOpenDialogFolder: TFileOpenDialog;
+    FileSaveDialogExport: TFileSaveDialog;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
@@ -64,21 +68,21 @@ type
     procedure ButtonSaveClick(Sender: TObject);
     procedure CheckBoxVerboseClick(Sender: TObject);
     procedure SalesFilterChange(Sender: TObject);
-    procedure ListViewSalesData(Sender: TObject; Item: TListItem);
-    procedure ListViewSalesColumnClick(Sender: TObject; Column: TListColumn);
-    procedure ListViewSalesResize(Sender: TObject);
+    procedure ButtonExportClick(Sender: TObject);
+    procedure TabSheetSalesResize(Sender: TObject);
+    procedure DBGridSalesTitleClick(Column: TColumn);
+    procedure DBGridSalesDrawColumnCell(Sender: TObject; const Rect: TRect; DataCol: Integer; Column: TColumn; State: TGridDrawState);
+    procedure FormShow(Sender: TObject);
   private
     FLog: TTraderLog;
     FWorker: TTraderWorker;
     FExiting: Boolean;
     FLogFileFailed: Boolean;
     FShownGuilds: string;
-    FSales: TArray<TOwnSaleRow>; // all of them
-    FSalesVersion: Integer;
-    FShownSales: TArray<TOwnSaleRow>; // after filter and order
-    FSaleGuilds: TArray<Int64>; // the guilds in ComboBoxGuild, after "All guilds"
-    FSalesColumn: TSalesColumn;
-    FSalesDescending: Boolean;
+    FSalesData: TDataModuleSales;
+    FSalesVersion: Integer; // of the sales shown
+    FSortField: string;
+    FSortDescending: Boolean;
     procedure LoadOptions;
     function SiteTriggers: TSiteTriggers;
     procedure StartWorker;
@@ -113,8 +117,8 @@ function LogFolder: string;
 implementation
 
 uses
-  Winapi.CommCtrl, System.IOUtils, System.UITypes, System.Win.Registry, System.Generics.Collections, Common.App, Common.Options, Common.Shell,
-  Trader.GameFiles;
+  System.Math, System.IOUtils, System.UITypes, System.Win.Registry, Common.App, Common.Grids, Common.Options, Common.Shell,
+  Trader.GameFiles, Trader.GuildSales;
 
 {$R *.dfm}
 
@@ -131,7 +135,7 @@ const
   KEEP_LOG_LINES = 15000;
   KEEP_LOG_FILES_DAYS = 14;
 
-// NOTE: not Common.Shell.SetWindowsStartup, which cannot pass a parameter. Without /tray the window would open at every logon.
+  // NOTE: not Common.Shell.SetWindowsStartup, which cannot pass a parameter. Without /tray the window would open at every logon.
 procedure SetAutoStart(AEnabled: Boolean);
 var
   Reg: TRegistry;
@@ -153,6 +157,11 @@ function DataFolder: string;
 begin
   // Local, never the roaming profile or a synchronized folder: SQLite files break when something copies them while they are open.
   Result := TPath.Combine(TPath.GetCachePath, APP_FOLDER);
+end;
+
+function DatabaseFile: string;
+begin
+  Result := TPath.Combine(DataFolder, 'sales.db');
 end;
 
 function LogFolder: string;
@@ -235,7 +244,7 @@ end;
 procedure TFormMain.StartWorker;
 begin
   FSalesVersion := 0;
-  FWorker := TTraderWorker.Create(FLog, LiveFolder, TPath.Combine(DataFolder, 'sales.db'), [EsoHubClient(LiveFolder), TtcClient(LiveFolder)],
+  FWorker := TTraderWorker.Create(FLog, LiveFolder, DatabaseFile, [EsoHubClient(LiveFolder), TtcClient(LiveFolder)],
     SiteTriggers);
 end;
 
@@ -250,9 +259,10 @@ begin
   LoadOptions;
   FLog.Verbose := Options.OptionByName('Verbose').AsBoolean;
   LabelEsoFolderHint.Caption := 'Leave empty for ' + DefaultLiveFolder;
-  FSalesColumn := scSoldAt;
-  FSalesDescending := True;
-  ShowSales;
+  FSalesData := TDataModuleSales.Create(Self);
+  DataSourceSales.DataSet := FSalesData.UniQuerySales;
+  FSortField := 'sold_at';
+  FSortDescending := True;
   TrayIcon.Icon := Application.Icon;
   TrayIcon.Visible := True;
   FLog.Info('AdvancedTrader client started');
@@ -275,6 +285,11 @@ end;
 procedure TFormMain.FormDestroy(Sender: TObject);
 begin
   FreeAndNil(FLog);
+end;
+
+procedure TFormMain.FormShow(Sender: TObject);
+begin
+  PageControl.ActivePageIndex := 0;
 end;
 
 procedure TFormMain.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
@@ -402,7 +417,7 @@ begin
   Shown := EmptyStr;
   for Guild in Status.Guilds do
     Shown := Shown + Format('%d|%s|%d|%d|%d|%f|%s;', [Guild.GuildId, Guild.Name, Guild.InFile, Guild.Stored, Guild.Holes, Guild.LastRead,
-      Guild.Problem]);
+        Guild.Problem]);
   if Shown = FShownGuilds then
     Exit;
   FShownGuilds := Shown;
@@ -428,13 +443,18 @@ begin
   end;
 end;
 
+// Only while the page is on the screen; it catches up when it is opened.
 procedure TFormMain.TakeSales;
 var
-  Sales: TArray<TOwnSaleRow>;
+  Version: Integer;
 begin
-  if (not Assigned(FWorker)) or (not FWorker.OwnSales(FSalesVersion, Sales)) then
+  if (not Assigned(FWorker)) or (not DBGridSales.Showing) then
     Exit;
-  FSales := Sales;
+  Version := FWorker.Status.SalesVersion;
+  if Version = FSalesVersion then
+    Exit;
+  FSalesVersion := Version; // before reading, so that an error is reported once and not with every timer event
+  FSalesData.OpenDatabase(DatabaseFile);
   FillSaleGuilds;
   ShowSales;
 end;
@@ -442,41 +462,19 @@ end;
 // The chosen guild stays chosen; its name can have become known in the meantime.
 procedure TFormMain.FillSaleGuilds;
 var
-  Sale: TOwnSaleRow;
-  Chosen: Int64;
-  Names: TStringList;
-  Guilds: TDictionary<string, Int64>;
-  I: Integer;
+  Chosen: TObject;
 begin
-  Chosen := 0;
+  Chosen := nil;
   if ComboBoxGuild.ItemIndex > 0 then
-    Chosen := FSaleGuilds[ComboBoxGuild.ItemIndex - 1];
-  Names := TStringList.Create;
-  Guilds := TDictionary<string, Int64>.Create;
+    Chosen := ComboBoxGuild.Items.Objects[ComboBoxGuild.ItemIndex];
+  ComboBoxGuild.Items.BeginUpdate;
   try
-    for Sale in FSales do
-      if Guilds.TryAdd(Sale.GuildName, Sale.GuildId) then
-        Names.Add(Sale.GuildName);
-    Names.Sort;
-    SetLength(FSaleGuilds, Names.Count);
-    ComboBoxGuild.Items.BeginUpdate;
-    try
-      ComboBoxGuild.Items.Clear;
-      ComboBoxGuild.Items.Add('All guilds');
-      ComboBoxGuild.ItemIndex := 0;
-      for I := 0 to Names.Count - 1 do
-      begin
-        FSaleGuilds[I] := Guilds[Names[I]];
-        ComboBoxGuild.Items.Add(Names[I]);
-        if FSaleGuilds[I] = Chosen then
-          ComboBoxGuild.ItemIndex := I + 1;
-      end; // for I := 0 to Names.Count - 1 do
-    finally
-      ComboBoxGuild.Items.EndUpdate;
-    end;
+    ComboBoxGuild.Items.Clear;
+    ComboBoxGuild.Items.Add('All guilds');
+    FSalesData.ListGuilds(ComboBoxGuild.Items);
+    ComboBoxGuild.ItemIndex := Max(ComboBoxGuild.Items.IndexOfObject(Chosen), 0);
   finally
-    Guilds.Free;
-    Names.Free;
+    ComboBoxGuild.Items.EndUpdate;
   end;
 end;
 
@@ -484,50 +482,46 @@ procedure TFormMain.ShowSales;
 var
   Filter: TSalesFilter;
   Totals: TSalesTotals;
+  Everyone: string;
 begin
-  Filter := Default(TSalesFilter);
+  if FSalesVersion = 0 then
+    Exit; // the database is not ready
   Filter.Since := PeriodStart(TSalesPeriod(ComboBoxPeriod.ItemIndex), Now);
-  if ComboBoxGuild.ItemIndex > 0 then
-    Filter.GuildId := FSaleGuilds[ComboBoxGuild.ItemIndex - 1];
+  Filter.GuildId := NativeInt(ComboBoxGuild.Items.Objects[ComboBoxGuild.ItemIndex]);
+  Filter.OnlyOwn := CheckBoxOnlyOwn.Checked;
   Filter.Search := EditSearch.Text;
-  FShownSales := SelectSales(FSales, Filter, FSalesColumn, FSalesDescending);
-
-  ListViewSales.ClearSelection;
-  ListViewSales.Items.Count := Length(FShownSales);
-  ListViewSales.Invalidate;
+  FSalesData.ShowSales(Filter, FSortField, FSortDescending);
   ShowSortArrow;
-  ListViewSalesResize(ListViewSales);
+  FitGrid(DBGridSales);
 
-  Totals := TotalSales(FShownSales);
-  if Length(FSales) = 0 then
-    PanelSalesTotal.Caption := 'None of your sales are stored yet. They show up here after the game has saved its guild history.'
-  else if Totals.Sales = 0 then
-    PanelSalesTotal.Caption := 'No sales match.'
-  else
-    PanelSalesTotal.Caption := Format('Sales: %.0n, for %.0n gold; %.0n gold received after the trader''s %d%% cut',
-      [Totals.Sales + 0.0, Totals.Price + 0.0, Totals.Received + 0.0, HOUSE_CUT_PERCENT]);
+  Totals := FSalesData.Totals(Filter);
+  ButtonExport.Enabled := Totals.Sales > 0;
+  if Totals.Sales = 0 then
+  begin
+    PanelSalesTotal.Caption := 'No sales match. New ones show up here after the game has saved its guild history.';
+    Exit;
+  end; // if Totals.Sales = 0 then
+  Everyone := EmptyStr;
+  if not Filter.OnlyOwn then
+    Everyone := Format('Sales: %.0n, for %.0n gold.   ', [Totals.Sales + 0.0, Totals.Price + 0.0]);
+  PanelSalesTotal.Caption := Everyone + Format('Yours: %.0n, for %.0n gold; %.0n gold received after the trader''s %d%% cut',
+    [Totals.OwnSales + 0.0, Totals.OwnPrice + 0.0, Totals.Received + 0.0, HOUSE_CUT_PERCENT]);
 end;
 
 procedure TFormMain.ShowSortArrow;
+const
+  ARROWS: array[Boolean] of string = (' '#$25B2, ' '#$25BC);
 var
-  Header: HWND;
-  Item: THDItem;
   I: Integer;
+  Column: TColumn;
 begin
-  Header := ListView_GetHeader(ListViewSales.Handle);
-  for I := 0 to ListViewSales.Columns.Count - 1 do
+  for I := 0 to DBGridSales.Columns.Count - 1 do
   begin
-    Item := Default(THDItem);
-    Item.Mask := HDI_FORMAT;
-    Header_GetItem(Header, I, Item);
-    Item.fmt := Item.fmt and not (HDF_SORTUP or HDF_SORTDOWN);
-    if I = Ord(FSalesColumn) then
-      if FSalesDescending then
-        Item.fmt := Item.fmt or HDF_SORTDOWN
-      else
-        Item.fmt := Item.fmt or HDF_SORTUP;
-    Header_SetItem(Header, I, Item);
-  end; // for I := 0 to ListViewSales.Columns.Count - 1 do
+    Column := DBGridSales.Columns[I];
+    Column.Title.Caption := Column.Title.Caption.TrimRight([' ', #$25B2, #$25BC]);
+    if Column.FieldName = FSortField then
+      Column.Title.Caption := Column.Title.Caption + ARROWS[FSortDescending];
+  end; // for I := 0 to DBGridSales.Columns.Count - 1 do
 end;
 
 procedure TFormMain.SalesFilterChange(Sender: TObject);
@@ -535,52 +529,62 @@ begin
   ShowSales;
 end;
 
-procedure TFormMain.ListViewSalesData(Sender: TObject; Item: TListItem);
+// Exports what the filters show, in the order shown.
+procedure TFormMain.ButtonExportClick(Sender: TObject);
+const
+  NAMES: array[Boolean] of string = ('Guild sales', 'My sales');
 var
-  Column: TSalesColumn;
+  FileName: string;
+  Count: Integer;
 begin
-  if Item.Index > High(FShownSales) then
+  FileSaveDialogExport.FileName := NAMES[CheckBoxOnlyOwn.Checked] + FormatDateTime(' yyyy-mm-dd', Now) + '.csv';
+  if not FileSaveDialogExport.Execute then
     Exit;
-  Item.Caption := SaleCellText(FShownSales[Item.Index], Low(TSalesColumn));
-  for Column := Succ(Low(TSalesColumn)) to High(TSalesColumn) do
-    Item.SubItems.Add(SaleCellText(FShownSales[Item.Index], Column));
+  FileName := FileSaveDialogExport.FileName;
+  Screen.Cursor := crHourGlass;
+  try
+    try
+      Count := FSalesData.ExportSales(FileName);
+    finally
+      Screen.Cursor := crDefault;
+    end;
+  except
+    on E: EStreamError do
+    begin
+      MessageDlg('The sales could not be exported. If the file is open in another program, close it there first.' + sLineBreak + sLineBreak +
+        E.Message, mtError, [mbOK], 0);
+      Exit;
+    end; // on E: EStreamError do
+  end;
+  FLog.Info(Format('%.0n sale(s) exported to %s', [Count + 0.0, FileName]));
+  MessageDlg(Format('%.0n sale(s) exported to %s', [Count + 0.0, FileName]), mtInformation, [mbOK], 0);
 end;
 
-// The item name gets the room the other columns leave; names of writs are long.
-// NOTE: the list is also resized while it is being created, before Windows has its columns. Reading a width at that moment gives 0, and the VCL
-// keeps the 0 as the column's width; the column is gone from then on.
-procedure TFormMain.ListViewSalesResize(Sender: TObject);
-const
-  MIN_WIDTH = 150;
-  SCROLL_BAR_AND_BORDER = 22; // always left free, or a horizontal scroll bar shows up together with the vertical one
-var
-  I, Room: Integer;
+procedure TFormMain.TabSheetSalesResize(Sender: TObject);
 begin
-  if (not ListViewSales.HandleAllocated) or
-    (Header_GetItemCount(ListView_GetHeader(ListViewSales.Handle)) < ListViewSales.Columns.Count) then
-    Exit;
-  Room := ListViewSales.Width - ListViewSales.ScaleValue(SCROLL_BAR_AND_BORDER);
-  for I := 0 to ListViewSales.Columns.Count - 1 do
-    if I <> Ord(scItem) then
-      Dec(Room, ListViewSales.Columns[I].Width);
-  if Room < MIN_WIDTH then
-    Room := MIN_WIDTH;
-  if ListViewSales.Columns[Ord(scItem)].Width <> Room then
-    ListViewSales.Columns[Ord(scItem)].Width := Room;
+  if Assigned(FSalesData) and FSalesData.UniQuerySales.Active then
+    FitGrid(DBGridSales);
 end;
 
 // Names start at A, everything else at the largest or newest; a second click turns the order around.
-procedure TFormMain.ListViewSalesColumnClick(Sender: TObject; Column: TListColumn);
-var
-  Clicked: TSalesColumn;
+procedure TFormMain.DBGridSalesTitleClick(Column: TColumn);
 begin
-  Clicked := TSalesColumn(Column.Index);
-  if Clicked = FSalesColumn then
-    FSalesDescending := not FSalesDescending
+  if Column.FieldName = FSortField then
+    FSortDescending := not FSortDescending
   else
-    FSalesDescending := not (Clicked in [scItem, scGuild]);
-  FSalesColumn := Clicked;
+    FSortDescending := (Column.FieldName <> 'item_name') and (Column.FieldName <> 'guild_name');
+  FSortField := Column.FieldName;
   ShowSales;
+end;
+
+// The user's own sales stand out among everyone's.
+procedure TFormMain.DBGridSalesDrawColumnCell(Sender: TObject; const Rect: TRect; DataCol: Integer; Column: TColumn; State: TGridDrawState);
+const
+  OWN_SALE_COLOR = $00D8F3DC; // light green
+begin
+  if (not CheckBoxOnlyOwn.Checked) and (not (gdSelected in State)) and (FSalesData.FieldOwn.AsInteger <> 0) then
+    DBGridSales.Canvas.Brush.Color := OWN_SALE_COLOR;
+  DBGridSales.DefaultDrawColumnCell(Rect, DataCol, Column, State);
 end;
 
 procedure TFormMain.ButtonClearLogClick(Sender: TObject);
@@ -643,3 +647,4 @@ begin
 end;
 
 end.
+

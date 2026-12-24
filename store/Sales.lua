@@ -71,8 +71,8 @@ end
 local function MakeSellItem(bagId, slotIndex)
     local stackCount, maxStack = GetSlotStackSize(bagId, slotIndex)
     if stackCount == 0 or IsItemPlayerLocked(bagId, slotIndex) or IsItemJunk(bagId, slotIndex) then return nil end
-    -- The craft bag isn't a bag items are listed from; what's in it is moved to the backpack first.
-    if bagId == BAG_VIRTUAL then
+    -- Items are only listed from the backpack; what's in the bank or the craft bag is moved there first.
+    if bagId ~= BAG_BACKPACK then
         if IsItemBound(bagId, slotIndex) or IsItemStolen(bagId, slotIndex) then return nil end
     elseif not IsItemSellableOnTradingHouse(bagId, slotIndex) then
         return nil
@@ -88,11 +88,7 @@ local function MakeSellItem(bagId, slotIndex)
     }
 end
 
--- bagId: BAG_BACKPACK or BAG_VIRTUAL, the craft bag. text: only items with this in their name. category and
--- itemType: only those, see Groups.lua.
-function Store.GetSellItems(bagId, text, category, itemType)
-    local items = {}
-    text = text and text ~= "" and zo_strlower(text) or nil
+local function AddSellItems(items, bagId, text, category, itemType)
     local slotIndex = ZO_GetNextBagSlotIndex(bagId)
     while slotIndex do
         local isWanted = not category or Store.IsInCategory(bagId, slotIndex, category, itemType)
@@ -100,21 +96,55 @@ function Store.GetSellItems(bagId, text, category, itemType)
         if item and (not text or zo_strlower(item.name):find(text, 1, true)) then items[#items + 1] = item end
         slotIndex = ZO_GetNextBagSlotIndex(bagId, slotIndex)
     end
+end
+
+-- bagId: BAG_BACKPACK, BAG_BANK or BAG_VIRTUAL, the craft bag. text: only items with this in their name. category
+-- and itemType: only those, see Groups.lua.
+function Store.GetSellItems(bagId, text, category, itemType)
+    local items = {}
+    text = text and text ~= "" and zo_strlower(text) or nil
+    AddSellItems(items, bagId, text, category, itemType)
+    -- The second half of the bank, which comes with ESO Plus. Things stay in it when that ends.
+    if bagId == BAG_BANK then AddSellItems(items, BAG_SUBSCRIBER_BANK, text, category, itemType) end
     return items
 end
 
 -- Whether the slot still holds the item it did when the list was made.
-local function IsStillThere(offer)
+function Store.IsOfferThere(offer)
     return GetItemLink(offer.bagId, offer.slotIndex, LINK_STYLE_DEFAULT) == offer.link
         and (GetSlotStackSize(offer.bagId, offer.slotIndex)) >= offer.quantity
 end
 
 -- Listing -------------------------------------------------------------------------------------------
 
-local function StopWaiting()
+function Store.StopMoving()
     EVENT_MANAGER:UnregisterForEvent(EVENT_NAME, EVENT_INVENTORY_SINGLE_SLOT_UPDATE)
-    EVENT_MANAGER:UnregisterForEvent(EVENT_NAME, EVENT_TRADING_HOUSE_PENDING_ITEM_UPDATE)
     EVENT_MANAGER:UnregisterForUpdate(MOVE_TIMEOUT_NAME)
+end
+
+-- Puts what's offered into a backpack slot of its own. OnMoved(slotIndex), OnFailed(errorText).
+function Store.MoveToBackpack(offer, OnMoved, OnFailed)
+    local slotIndex = FindFirstEmptySlotInBag(BAG_BACKPACK)
+    if not slotIndex then
+        OnFailed("your backpack is full")
+        return
+    end
+    EVENT_MANAGER:RegisterForEvent(EVENT_NAME, EVENT_INVENTORY_SINGLE_SLOT_UPDATE, function(_, bagId, slot)
+        if bagId ~= BAG_BACKPACK or slot ~= slotIndex then return end
+        if (GetSlotStackSize(bagId, slot)) ~= offer.quantity then return end
+        Store.StopMoving()
+        OnMoved(slotIndex)
+    end)
+    EVENT_MANAGER:RegisterForUpdate(MOVE_TIMEOUT_NAME, MOVE_TIMEOUT_MS, function()
+        Store.StopMoving()
+        OnFailed("the item couldn't be moved")
+    end)
+    CallSecureProtected("RequestMoveItem", offer.bagId, offer.slotIndex, BAG_BACKPACK, slotIndex, offer.quantity)
+end
+
+local function StopWaiting()
+    Store.StopMoving()
+    EVENT_MANAGER:UnregisterForEvent(EVENT_NAME, EVENT_TRADING_HOUSE_PENDING_ITEM_UPDATE)
 end
 
 local function Post(offer, slotIndex)
@@ -126,23 +156,49 @@ local function Post(offer, slotIndex)
     SetPendingItemPost(BAG_BACKPACK, slotIndex, offer.quantity)
 end
 
--- A part of a stack, or anything from the craft bag, first gets a backpack slot of its own.
-local function MoveAndPost(request, offer)
-    local slotIndex = FindFirstEmptySlotInBag(BAG_BACKPACK)
-    if not slotIndex then
-        Store.FailRequest(request, "your backpack is full")
-        return
+local function QueuePost(guildId, offer, OnDone)
+    Store.QueueRequest({
+        kind = "post", guildId = guildId, response = TRADING_HOUSE_RESULT_POST_PENDING,
+        Start = function(request)
+            -- The queue can take a moment, and the bag can have changed meanwhile.
+            if not Store.IsOfferThere(offer) then
+                Store.FailRequest(request, "the item isn't there anymore")
+            elseif offer.bagId ~= BAG_BACKPACK or (GetSlotStackSize(offer.bagId, offer.slotIndex)) ~= offer.quantity then
+                -- A part of a stack, or anything from the craft bag.
+                Store.MoveToBackpack(offer, function(slotIndex) Post(offer, slotIndex) end,
+                    function(errorText) Store.FailRequest(request, errorText) end)
+            elseif not IsItemSellableOnTradingHouse(offer.bagId, offer.slotIndex) then
+                Store.FailRequest(request, "guild stores don't take this item")
+            else
+                Post(offer, offer.slotIndex)
+            end
+        end,
+        Cleanup = StopWaiting,
+        Done = function(_, success, errorText)
+            if success then
+                -- The game forgets your listings when the store is left for the bank.
+                if HasTradingHouseListings() then Store.RefreshListings(guildId) else Store.FetchListings(guildId) end
+            end
+            OnDone(success, errorText, offer)
+        end,
+    }, offer.isWithdrawn)
+end
+
+-- From the bank it takes two steps, and between them the item is in the backpack.
+local function WithdrawAndPost(guildId, offer, OnDone)
+    local function Done(success, errorText)
+        if not success and offer.isWithdrawn then
+            errorText = (errorText == Store.DROPPED and "the store was closed" or errorText) .. ". It's in your backpack now"
+        end
+        OnDone(success, errorText, offer)
     end
-    EVENT_MANAGER:RegisterForEvent(EVENT_NAME, EVENT_INVENTORY_SINGLE_SLOT_UPDATE, function(_, bagId, slot)
-        if bagId ~= BAG_BACKPACK or slot ~= slotIndex then return end
-        if (GetSlotStackSize(bagId, slot)) ~= offer.quantity then return end
-        StopWaiting()
-        Post(offer, slotIndex)
+    Store.WithdrawFromBank(offer, function(success, errorText, slotIndex)
+        if slotIndex then
+            offer.bagId, offer.slotIndex, offer.isWithdrawn = BAG_BACKPACK, slotIndex, true
+            offer.link = GetItemLink(BAG_BACKPACK, slotIndex, LINK_STYLE_DEFAULT)
+        end
+        if success then QueuePost(guildId, offer, Done) else Done(false, errorText) end
     end)
-    EVENT_MANAGER:RegisterForUpdate(MOVE_TIMEOUT_NAME, MOVE_TIMEOUT_MS, function()
-        Store.FailRequest(request, "the item couldn't be moved")
-    end)
-    CallSecureProtected("RequestMoveItem", offer.bagId, offer.slotIndex, BAG_BACKPACK, slotIndex, offer.quantity)
 end
 
 -- item: from GetSellItems. unitPrice: per piece, or per voucher.
@@ -154,24 +210,8 @@ function Store.ListItem(guildId, item, quantity, unitPrice, OnDone)
     local name = Store.GetPriceName(item.link)
     GetRemembered("lastPrices")[name] = unitPrice
     GetRemembered("lastQuantities")[name] = quantity
-    Store.QueueRequest({
-        kind = "post", guildId = guildId, response = TRADING_HOUSE_RESULT_POST_PENDING,
-        Start = function(request)
-            -- The queue can take a moment, and the bag can have changed meanwhile.
-            if not IsStillThere(offer) then
-                Store.FailRequest(request, "the item isn't there anymore")
-            elseif offer.bagId == BAG_BACKPACK and (GetSlotStackSize(offer.bagId, offer.slotIndex)) == quantity then
-                Post(offer, offer.slotIndex)
-            else
-                MoveAndPost(request, offer)
-            end
-        end,
-        Cleanup = StopWaiting,
-        Done = function(_, success, errorText)
-            if success then Store.RefreshListings(guildId) end
-            OnDone(success, errorText, offer)
-        end,
-    })
+    local List = Store.IsBankBag(offer.bagId) and WithdrawAndPost or QueuePost
+    List(guildId, offer, OnDone)
 end
 
 -- Your listings ------------------------------------------------------------------------------------
@@ -206,7 +246,9 @@ end
 -- How many you have up and how many you may have; nil while another guild's store is selected.
 function Store.GetListingCounts(guildId)
     if not guildId or guildId ~= GetSelectedTradingHouseGuildId() then return nil end
-    return GetTradingHouseListingCounts()
+    local count, max = GetTradingHouseListingCounts()
+    if not max or max == 0 then return nil end -- not known yet, just after the store has opened again
+    return count, max
 end
 
 -- The game keeps the listings of the selected guild up to date itself once it has them.
@@ -221,7 +263,7 @@ function Store.FetchListings(guildId, OnDone)
         Start = function() RequestTradingHouseListings() end,
         Done = function(_, success, errorText)
             if success then Store.RefreshListings(guildId) end
-            OnDone(success, errorText)
+            if OnDone then OnDone(success, errorText) end
         end,
     })
 end

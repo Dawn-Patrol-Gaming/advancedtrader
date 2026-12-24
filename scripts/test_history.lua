@@ -163,7 +163,7 @@ local function Login()
         local line = select("#", ...) > 0 and string.format(fmt, ...) or fmt
         AdvancedTrader.lines[#AdvancedTrader.lines + 1] = line
     end
-    savedVariables = savedVariables or { downloadHistory = true, historyDone = {}, historyLog = {}, guildNames = {} }
+    savedVariables = savedVariables or { downloadHistory = true, historyDone = {}, historyLog = {}, guildNames = {}, guildOrder = {} }
     AdvancedTrader.sv = savedVariables
     env.events, env.updates, env.later = {}, {}, {}
     assert(loadfile("History.lua"))()
@@ -230,6 +230,7 @@ Check("cooldown is measured", savedVariables.historyLog[2].refusals > 0
     and math.abs(savedVariables.historyLog[2].waited - COOLDOWN) <= 6, savedVariables.historyLog[2].waited .. " s")
 env.saveNames()
 Check("guild names saved for the client", savedVariables.guildNames["NA Megaserver:2"] == "Guild 2")
+Check("  and their order", savedVariables.guildOrder["NA Megaserver"]:find("^1,2") ~= nil)
 SLASH_COMMANDS["/athistory"]()
 print("      " .. table.concat(AdvancedTrader.lines, "\n      "))
 

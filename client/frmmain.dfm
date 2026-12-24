@@ -6,7 +6,7 @@ object FormMain: TFormMain
   ClientWidth = 1000
   Color = clBtnFace
   Constraints.MinHeight = 360
-  Constraints.MinWidth = 640
+  Constraints.MinWidth = 760
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -12
@@ -16,6 +16,7 @@ object FormMain: TFormMain
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
   OnDestroy = FormDestroy
+  OnShow = FormShow
   TextHeight = 15
   object PageControl: TPageControl
     Left = 0
@@ -25,6 +26,8 @@ object FormMain: TFormMain
     ActivePage = TabSheetLog
     Align = alClient
     TabOrder = 0
+    ExplicitWidth = 998
+    ExplicitHeight = 454
     object TabSheetLog: TTabSheet
       Caption = 'Log'
       object MemoLog: TMemo
@@ -44,6 +47,7 @@ object FormMain: TFormMain
         ScrollBars = ssBoth
         TabOrder = 0
         WordWrap = False
+        ExplicitTop = 2
       end
       object PanelLog: TPanel
         Left = 0
@@ -53,6 +57,8 @@ object FormMain: TFormMain
         Align = alBottom
         BevelOuter = bvNone
         TabOrder = 1
+        ExplicitTop = 383
+        ExplicitWidth = 990
         object ButtonReadNow: TButton
           Left = 8
           Top = 8
@@ -83,8 +89,9 @@ object FormMain: TFormMain
       end
     end
     object TabSheetSales: TTabSheet
-      Caption = 'My sales'
+      Caption = 'Sales'
       ImageIndex = 3
+      OnResize = TabSheetSalesResize
       object PanelSalesFilter: TPanel
         Left = 0
         Top = 0
@@ -112,7 +119,7 @@ object FormMain: TFormMain
         object ComboBoxGuild: TComboBox
           Left = 135
           Top = 8
-          Width = 210
+          Width = 180
           Height = 23
           Style = csDropDownList
           ItemIndex = 0
@@ -122,67 +129,105 @@ object FormMain: TFormMain
           Items.Strings = (
             'All guilds')
         end
-        object EditSearch: TEdit
-          Left = 351
-          Top = 8
-          Width = 250
-          Height = 23
+        object CheckBoxOnlyOwn: TCheckBox
+          Left = 325
+          Top = 11
+          Width = 100
+          Height = 17
+          Caption = 'Only my sales'
           TabOrder = 2
+          OnClick = SalesFilterChange
+        end
+        object EditSearch: TEdit
+          Left = 431
+          Top = 8
+          Width = 180
+          Height = 23
+          TabOrder = 3
           TextHint = 'Search item name'
           OnChange = SalesFilterChange
         end
+        object ButtonExport: TButton
+          Left = 617
+          Top = 7
+          Width = 110
+          Height = 25
+          Caption = 'Export to CSV...'
+          Enabled = False
+          TabOrder = 4
+          OnClick = ButtonExportClick
+        end
       end
-      object ListViewSales: TListView
+      object DBGridSales: TDBGrid
         Left = 0
         Top = 39
         Width = 992
         Height = 364
         Align = alClient
+        DataSource = DataSourceSales
+        Options = [dgTitles, dgColumnResize, dgColLines, dgRowLines, dgTabs, dgRowSelect, dgAlwaysShowSelection, dgTitleClick, dgTitleHotTrack]
+        ReadOnly = True
+        TabOrder = 1
+        TitleFont.Charset = DEFAULT_CHARSET
+        TitleFont.Color = clWindowText
+        TitleFont.Height = -12
+        TitleFont.Name = 'Segoe UI'
+        TitleFont.Style = []
+        OnDrawColumnCell = DBGridSalesDrawColumnCell
+        OnTitleClick = DBGridSalesTitleClick
         Columns = <
           item
-            Caption = 'Sold'
-            Width = 125
+            Expanded = False
+            FieldName = 'sold_at'
+            Title.Caption = 'Sold'
+            Visible = True
           end
           item
-            Caption = 'Item'
-            Width = 245
+            Expanded = False
+            FieldName = 'item_name'
+            Title.Caption = 'Item'
+            Visible = True
           end
           item
-            Caption = 'Quality'
-            Width = 70
+            Expanded = False
+            FieldName = 'quality_name'
+            Title.Caption = 'Quality'
+            Visible = True
           end
           item
-            Alignment = taRightJustify
-            Caption = 'Quantity'
-            Width = 60
+            Expanded = False
+            FieldName = 'quantity'
+            Title.Alignment = taRightJustify
+            Title.Caption = 'Quantity'
+            Visible = True
           end
           item
-            Alignment = taRightJustify
-            Caption = 'Price'
-            Width = 75
+            Expanded = False
+            FieldName = 'price'
+            Title.Alignment = taRightJustify
+            Title.Caption = 'Price'
+            Visible = True
           end
           item
-            Alignment = taRightJustify
-            Caption = 'Per unit'
-            Width = 70
+            Expanded = False
+            FieldName = 'per_unit'
+            Title.Alignment = taRightJustify
+            Title.Caption = 'Per unit'
+            Visible = True
           end
           item
-            Alignment = taRightJustify
-            Caption = 'Received'
-            Width = 75
+            Expanded = False
+            FieldName = 'received'
+            Title.Alignment = taRightJustify
+            Title.Caption = 'Received'
+            Visible = True
           end
           item
-            Caption = 'Guild'
-            Width = 115
+            Expanded = False
+            FieldName = 'guild_name'
+            Title.Caption = 'Guild'
+            Visible = True
           end>
-        OwnerData = True
-        ReadOnly = True
-        RowSelect = True
-        TabOrder = 1
-        ViewStyle = vsReport
-        OnColumnClick = ListViewSalesColumnClick
-        OnData = ListViewSalesData
-        OnResize = ListViewSalesResize
       end
       object PanelSalesTotal: TPanel
         Left = 0
@@ -249,14 +294,14 @@ object FormMain: TFormMain
       object LabelEsoFolder: TLabel
         Left = 16
         Top = 168
-        Width = 266
+        Width = 245
         Height = 15
         Caption = 'ESO folder ("live" inside "Elder Scrolls Online"):'
       end
       object LabelEsoFolderHint: TLabel
         Left = 16
         Top = 218
-        Width = 86
+        Width = 85
         Height = 15
         Caption = 'Leave empty for'
       end
@@ -265,7 +310,9 @@ object FormMain: TFormMain
         Top = 16
         Width = 601
         Height = 17
-        Caption = 'Verbose log: every file, every new sale and every calculated price'
+        Caption = 
+          'Verbose log: every file, every new sale and every calculated pri' +
+          'ce'
         TabOrder = 0
         OnClick = CheckBoxVerboseClick
       end
@@ -298,9 +345,9 @@ object FormMain: TFormMain
         Top = 112
         Width = 737
         Height = 17
-        Caption =
-          'Update ESO-Hub'#39's and TTC'#39's prices when they are over 20 hour' +
-          's old, by running their programs for a moment'
+        Caption = 
+          'Update ESO-Hub'#39's and TTC'#39's prices when they are over 20 hours ol' +
+          'd, by running their programs for a moment'
         TabOrder = 4
       end
       object CheckBoxUpdateSitesAtGameStart: TCheckBox
@@ -308,7 +355,7 @@ object FormMain: TFormMain
         Top = 136
         Width = 737
         Height = 17
-        Caption =
+        Caption = 
           'Also run their programs each time ESO is started, however old th' +
           'e prices are'
         TabOrder = 5
@@ -349,6 +396,12 @@ object FormMain: TFormMain
     Height = 19
     Panels = <>
     SimplePanel = True
+    ExplicitTop = 454
+    ExplicitWidth = 998
+  end
+  object DataSourceSales: TDataSource
+    Left = 680
+    Top = 144
   end
   object TrayIcon: TTrayIcon
     Hint = 'AdvancedTrader client'
@@ -396,9 +449,22 @@ object FormMain: TFormMain
   object FileOpenDialogFolder: TFileOpenDialog
     FavoriteLinks = <>
     FileTypes = <>
-    Options = [fdoPickFolders, fdoPathMustExist, fdoForceFileSystem]
+    Options = [fdoPickFolders, fdoForceFileSystem, fdoPathMustExist]
     Title = 'Choose the "live" folder of Elder Scrolls Online'
     Left = 680
     Top = 80
+  end
+  object FileSaveDialogExport: TFileSaveDialog
+    DefaultExtension = 'csv'
+    FavoriteLinks = <>
+    FileTypes = <
+      item
+        DisplayName = 'Comma-separated values (*.csv)'
+        FileMask = '*.csv'
+      end>
+    Options = [fdoOverWritePrompt, fdoForceFileSystem, fdoPathMustExist]
+    Title = 'Export sales'
+    Left = 680
+    Top = 144
   end
 end

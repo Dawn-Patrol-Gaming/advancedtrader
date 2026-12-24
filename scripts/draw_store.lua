@@ -125,6 +125,9 @@ local function Search(search)
     if Game.IsWaiting() then Game.Answer() end
 end
 
+Game.chatter = { CHATTER_START_BANK, CHATTER_START_TRADINGHOUSE }
+Game.bags[BAG_BANK] = Game.bags[BAG_BACKPACK]
+Game.OnTalk()
 Game.OpenStore()
 Game.Answer()
 Store.ShowPage("sell")

@@ -6,7 +6,7 @@
 --
 -- A request is a table:
 --   kind       "buy", "post", "cancel", "listings" or "search"
---   guildId    the guild it's for; the store is switched to it first
+--   guildId    the guild it's for; the store is switched to it first. nil: any
 --   response   the TRADING_HOUSE_RESULT_..._PENDING the server's answer comes with
 --   Start      function(request): asks the server; calls Store.FailRequest when it can't
 --   Cleanup    function(request), optional: always called when it's over, before Done
@@ -59,8 +59,17 @@ function Store.FailRequest(request, errorText)
     if request == current then Finish(false, errorText) end
 end
 
+-- For a request that isn't over with an answer from the store.
+function Store.CompleteRequest(request)
+    if request == current then Finish(true) end
+end
+
+local function IsForOtherGuild(request)
+    return request.guildId ~= nil and request.guildId ~= GetSelectedTradingHouseGuildId()
+end
+
 local function CanStart(request)
-    if request.kind == "search" or request.guildId ~= GetSelectedTradingHouseGuildId() then
+    if request.kind == "search" or IsForOtherGuild(request) then
         return GetTradingHouseCooldownRemaining() == 0
     end
     return true
@@ -73,7 +82,7 @@ function Store.StartNextRequest()
             table.remove(queue, i)
             current = request
             EVENT_MANAGER:RegisterForUpdate(TIMEOUT_NAME, TIMEOUT_MS, function() Finish(false, "no answer") end)
-            if request.guildId ~= GetSelectedTradingHouseGuildId() and not SelectTradingHouseGuildId(request.guildId) then
+            if IsForOtherGuild(request) and not SelectTradingHouseGuildId(request.guildId) then
                 Finish(false, "couldn't switch to this guild")
                 return
             end
@@ -85,8 +94,9 @@ function Store.StartNextRequest()
     -- All of them wait for the cooldown; its event starts the next one.
 end
 
-function Store.QueueRequest(request)
-    local position = #queue + 1
+-- goesFirst: before everything that waits, for the second half of something.
+function Store.QueueRequest(request, goesFirst)
+    local position = goesFirst and 1 or #queue + 1
     while position > 1 and PRIORITY[queue[position - 1].kind] > PRIORITY[request.kind] do
         position = position - 1
     end

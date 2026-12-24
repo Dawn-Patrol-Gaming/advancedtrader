@@ -23,6 +23,8 @@ local CATEGORIES = {
     },
 }
 
+CATEGORIES[BAG_BANK] = CATEGORIES[BAG_BACKPACK]
+
 local function MakeChoice(info)
     return { value = info.filterType, name = info.filterString, icons = info.icons }
 end

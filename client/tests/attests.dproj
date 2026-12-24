@@ -128,12 +128,17 @@
         <DCCReference Include="..\Trader.ItemFacts.pas"/>
         <DCCReference Include="..\Trader.Sites.pas"/>
         <DCCReference Include="..\Trader.Market.pas"/>
-        <DCCReference Include="..\Trader.OwnSales.pas"/>
+        <DCCReference Include="..\Trader.GuildSales.pas"/>
         <DCCReference Include="..\Trader.SiteClients.pas"/>
         <DCCReference Include="..\Trader.Log.pas"/>
         <DCCReference Include="..\Trader.Worker.pas"/>
         <DCCReference Include="..\dmmain.pas">
             <Form>DataModuleMain</Form>
+            <FormType>dfm</FormType>
+            <DesignClass>TDataModule</DesignClass>
+        </DCCReference>
+        <DCCReference Include="..\dmsales.pas">
+            <Form>DataModuleSales</Form>
             <FormType>dfm</FormType>
             <DesignClass>TDataModule</DesignClass>
         </DCCReference>
