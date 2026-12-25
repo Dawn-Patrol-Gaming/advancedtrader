@@ -932,6 +932,27 @@ AT.sv.storeWindowPosition = false
 Store.PlaceWindow()
 Check("  and can be put back", Store.window:GetRight(), 2341 - 12)
 Check("  can be dragged", Store.window.movable, true)
+for _, page in ipairs({ "browse", "sell", "listings" }) do
+    Store.ShowPage(page)
+    local areas = Game.GetMouseAreas(Store.window)
+    local _, left, top, right, bottom = unpack(areas[#areas]) -- the window's own
+    local onBar, below = 0, 0
+    for x = left + 1, right - 1, 5 do
+        for y = top + 1, bottom - 1, 5 do
+            for _, area in ipairs(areas) do
+                if x >= area[2] and x <= area[4] and y >= area[3] and y <= area[5] then
+                    if area[1] == Store.window then
+                        if y < top + 60 then onBar = onBar + 1 else below = below + 1 end
+                    end
+                    break
+                end
+            end
+        end
+    end
+    Check("  by the bar on top, " .. page, onBar > 100)
+    Check("  and nowhere below it", below, 0)
+end
+Store.ShowPage("browse")
 
 GuiRoot.rect = { 0, 0, 1920, 1080 }
 Open()

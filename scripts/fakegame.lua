@@ -811,6 +811,8 @@ local function Apply(control, node)
                 control:SetAnchor(point, target, attributes.relativePoint and Point(attributes.relativePoint) or point,
                     Number(attributes.offsetX), Number(attributes.offsetY))
             end
+        elseif part.tag == "HitInsets" then
+            control.hitInsets = { Number(attributes.left), Number(attributes.top), Number(attributes.right), Number(attributes.bottom) }
         elseif part.tag == "Edge" then
             assert(node.tag == "Backdrop", part.line .. ": only for a Backdrop")
         elseif part.tag == "Controls" then
@@ -873,6 +875,19 @@ function Game.LoadXml(path)
             end
         end
     end
+end
+
+-- What takes the mouse in a control, itself included: { control, left, top, right, bottom }, the innermost first.
+function Game.GetMouseAreas(control, areas)
+    areas = areas or {}
+    if control.hidden then return areas end
+    for i = #control.children, 1, -1 do Game.GetMouseAreas(control.children[i], areas) end
+    if control.mouseEnabled then
+        local left, top, right, bottom = control:GetRect()
+        local insets = control.hitInsets or { 0, 0, 0, 0 }
+        areas[#areas + 1] = { control, left + insets[1], top + insets[2], right + insets[3], bottom + insets[4] }
+    end
+    return areas
 end
 
 function CreateControlFromVirtual(name, parent, template, suffix)

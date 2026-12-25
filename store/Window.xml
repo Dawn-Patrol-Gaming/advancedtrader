@@ -75,15 +75,20 @@
                     <Anchor point="RIGHT" relativeTo="$(parent)Close" relativePoint="LEFT" offsetX="-16"/>
                 </Label>
 
-                <Control name="$(parent)PageBrowse" inherits="AdvancedTrader_BrowsePage" hidden="true">
+                <!-- A click beside the controls of a page ends at the page, up to the edges of the window. So only the bar
+                     on top drags the window. -->
+                <Control name="$(parent)PageBrowse" inherits="AdvancedTrader_BrowsePage" mouseEnabled="true" hidden="true">
+                    <HitInsets left="-12" right="12" bottom="12"/>
                     <Anchor point="TOPLEFT" offsetX="12" offsetY="60"/>
                     <Anchor point="BOTTOMRIGHT" offsetX="-12" offsetY="-12"/>
                 </Control>
-                <Control name="$(parent)PageSell" inherits="AdvancedTrader_SellPage" hidden="true">
+                <Control name="$(parent)PageSell" inherits="AdvancedTrader_SellPage" mouseEnabled="true" hidden="true">
+                    <HitInsets left="-12" right="12" bottom="12"/>
                     <Anchor point="TOPLEFT" offsetX="12" offsetY="60"/>
                     <Anchor point="BOTTOMRIGHT" offsetX="-12" offsetY="-12"/>
                 </Control>
-                <Control name="$(parent)PageListings" inherits="AdvancedTrader_ListingsPage" hidden="true">
+                <Control name="$(parent)PageListings" inherits="AdvancedTrader_ListingsPage" mouseEnabled="true" hidden="true">
+                    <HitInsets left="-12" right="12" bottom="12"/>
                     <Anchor point="TOPLEFT" offsetX="12" offsetY="60"/>
                     <Anchor point="BOTTOMRIGHT" offsetX="-12" offsetY="-12"/>
                 </Control>
