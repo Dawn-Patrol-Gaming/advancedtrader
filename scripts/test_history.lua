@@ -156,6 +156,7 @@ local function NewWorld(guilds)
     end
 end
 
+AdvancedTraderData = {} -- the client is in use
 local savedVariables
 local function Login()
     AdvancedTrader = { name = "AdvancedTrader", lines = {} }
@@ -346,6 +347,16 @@ Check("stays off next to the real LibHistoire", env.calls == 0)
 LibHistoire = { isAdvancedTraderStub = true }
 Login() Run(600)
 Check("runs next to the stub", env.sent > 0)
+
+savedVariables, AdvancedTraderData = nil, nil
+NewWorld({ { perDay = 200, isCached = Offline(48, 0) } })
+Login() AdvancedTrader.SetHistoryDownload(true) Run(600)
+SLASH_COMMANDS["/athistory"]("full") Run(600)
+Check("without the client: nothing is requested", env.calls == 0 and #env.created == 0)
+SLASH_COMMANDS["/athistory"]("")
+Check("  /athistory says why", table.concat(AdvancedTrader.lines, "\n"):find("Not downloading: only the AdvancedTrader client", 1, true) ~= nil)
+env.saveNames()
+Check("  the guild names are still saved for it", savedVariables.guildOrder["NA Megaserver"] == "1")
 
 print(failures == 0 and "All passed" or failures .. " FAILED")
 os.exit(failures == 0 and 0 or 1)

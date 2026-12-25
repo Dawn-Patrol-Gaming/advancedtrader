@@ -2,7 +2,8 @@
 --
 -- While you're online the server sends new guild sales to the client by itself. Sales made while you
 -- were offline are missing from the game's cache (live\GuildHistory\*.dat) until something requests
--- them. This file requests them, one hole at a time, so that a program outside the game can read them.
+-- them. This file requests them, one hole at a time, so that a program outside the game can read them:
+-- the AdvancedTrader client. Without its price file (AdvancedTraderData) nothing is requested.
 --
 -- It works back from now and stops at the last point it once completed (sv.historyDone, per guild).
 -- Holes older than that are accepted, so there is never an endless backlog to work through.
@@ -355,7 +356,7 @@ local function HistoryCommand(text)
             #holes == 0 and "up to date" or string.format("%d hole(s) to fill, %.1f days", #holes, missing / DAY))
     end)
     if AT.historyBlocked then
-        AT.Print("Not downloading: the real LibHistoire is installed and does its own requests.")
+        AT.Print("Not downloading: %s.", AT.historyBlocked)
     elseif not AT.sv.downloadHistory then
         AT.Print("Downloading is turned off in the settings.")
     elseif pending then
@@ -387,7 +388,11 @@ function AT.InitializeHistory()
 
     -- The real LibHistoire requests history itself; two requesters would only share the same wait.
     if LibHistoire and not LibHistoire.isAdvancedTraderStub then
-        AT.historyBlocked = true
+        AT.historyBlocked = "the real LibHistoire is installed and does its own requests"
+        return
+    end
+    if not AdvancedTraderData then
+        AT.historyBlocked = "only the AdvancedTrader client reads these sales, and it has no price file here"
         return
     end
 

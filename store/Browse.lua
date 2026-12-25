@@ -375,6 +375,7 @@ local function SetUpResults()
             row.unitPrice:SetText(item.unitPrice ~= item.price and Widgets.FormatUnitPrice(item.unitPrice) or "")
             row.time:SetText(Widgets.FormatTimeLeft(item.expiresAt - GetTimeStamp()))
             local text, color = Widgets.FormatDeal(item)
+            row.price:SetColor(unpack(item.margin and color or COLORS.text)) -- plain when there's nothing to compare with
             row.deal:SetText(STATES[item.state] or text)
             row.deal:SetColor(unpack(item.state and COLORS.accent or color))
             row:SetAlpha((item.state == "bought" or item.state == "gone") and 0.45 or 1)

@@ -245,10 +245,11 @@ function AT.InitializeSettings()
         {
             type = "checkbox",
             name = "Download missed guild sales",
-            tooltip = "Ask the server, in the background, for guild sales made while you were offline, back to the last time it was complete. Only asks; the sales are never read in game. /athistory shows how far it is.",
+            tooltip = "Ask the server, in the background, for guild sales made while you were offline, back to the last time it was complete. Only asks; the sales are never read in game. /athistory shows how far it is.\nOnly for the AdvancedTrader client; off without it, and next to LibHistoire.",
             getFunc = function() return sv.downloadHistory end,
             setFunc = AT.SetHistoryDownload,
             default = defaults.downloadHistory,
+            disabled = AT.historyBlocked ~= nil,
         },
         {
             type = "submenu",

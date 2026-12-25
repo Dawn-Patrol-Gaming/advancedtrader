@@ -9,7 +9,7 @@ window, with prices from **Tamriel Trade Centre** and **ESO-Hub**:
   it also lists straight from your bank. A click shows furniture, furnishing plans and other items in the
   game's preview, and the window stays as it was. It is used while AwesomeGuildStore is off.
 - **Deal rating** on guild trader search results: margin (or profit) against AdvancedTrader's price,
-  coloured from red (overpriced) to gold (buy it!).
+  coloured with the price from red (overpriced) to gold (buy it!).
 - **AwesomeGuildStore** deal range filter and "Deal Percent" sort order.
 - **Listing price** in AwesomeGuildStore's sell tab: starts at the price you last asked, or at
   AdvancedTrader's price for items you haven't listed before. A button sets that price at any time.
@@ -19,8 +19,8 @@ window, with prices from **Tamriel Trade Centre** and **ESO-Hub**:
 - **Value column** of the inventory, bank, craft bag and deconstruction lists: the lowest,
   average or highest guild trader price for the whole stack. Bound items keep what a merchant pays.
 - `/atprice <item link>` shows the price and what went into it.
-- **Missed guild sales** are requested in the background, from now back to the last time the history
-  was complete. The addon only asks; it never reads the sales. `/athistory` shows the progress,
+- **Missed guild sales** are requested in the background when the client is in use, from now back to the
+  last time the history was complete. The addon only asks; it never reads the sales. `/athistory` shows the progress,
   `/athistory full` goes back over the whole 30 days the server keeps.
 
 Saved searches are kept in a file of their own by the small nested addon `AdvancedTraderSearches`, with

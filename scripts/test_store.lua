@@ -100,6 +100,22 @@ Check("  another order of all there is needs no new search", SearchCount(), aske
 Check("  and sorts by the price each", Names(), "Dreugh Wax 5000, Dreugh Wax 4100, Rosin 45000")
 Store.Browse.SetSearch({ category = "AllMaterials", sort = "deal" })
 Check("  best deal first", Names(), "Dreugh Wax 5000, Dreugh Wax 4100, Rosin 45000")
+local function PriceColor(name)
+    for _, row in ipairs(AdvancedTraderStorePageBrowse.results.rows) do
+        if not row.hidden and row.item and row.item.name == name then
+            return table.concat(row.price.color, " "), table.concat(row.deal.color, " "), row.item
+        end
+    end
+end
+local waxPrice, waxDeal, wax = PriceColor("Dreugh Wax")
+local rosinPrice, _, rosin = PriceColor("Rosin")
+Check("  the price has the color of its deal", waxPrice, waxDeal)
+Check("  another one for another deal", wax.deal ~= rosin.deal and waxPrice ~= rosinPrice)
+local margin = rosin.margin
+rosin.margin = nil
+Store.Browse.SetSearch({ category = "AllMaterials", sort = "price" })
+Check("  a plain one without a price to compare with", (PriceColor("Rosin")), table.concat(Store.Widgets.COLORS.text, " "))
+rosin.margin = margin
 Store.Browse.SetSearch({ category = "AllMaterials", sort = "time", descending = true })
 Check("  newest first", Names(), "Dreugh Wax 5000, Rosin 45000, Dreugh Wax 4100")
 Check("  the same filters are in the history once", #Store.GetHistory(), 1)
