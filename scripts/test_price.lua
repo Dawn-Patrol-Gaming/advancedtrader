@@ -116,9 +116,12 @@ Check("  sources line", Sources(Link("700:30:1")), "TTC: 640 to 800, ESO-Hub: 70
 AdvancedTrader.displayName = "AdvancedTrader"
 assert(loadfile("Tooltip.lua"))()
 local function Tooltip(link, stackCount)
-    local price, sources = AdvancedTrader.GetTooltipTexts(link, stackCount)
+    local price, blocks = AdvancedTrader.GetTooltipTexts(link, stackCount)
     if not price then return nil end
-    local text = price .. (sources and "\n--\n" .. sources or "")
+    local text = price
+    for _, block in ipairs(blocks) do
+        if block ~= "" then text = text .. "\n--\n" .. block end
+    end
     local opened, closed = select(2, text:gsub("|c%x%x%x%x%x%x", "")), select(2, text:gsub("|r", ""))
     if opened ~= closed then return "colours not closed: " .. text end
     return (text:gsub("|c%x%x%x%x%x%x", ""):gsub("|r", ""))
@@ -129,10 +132,26 @@ local SOURCES = "\n--\nTTC: 640 to 800\nESO-Hub: 700 to 750\nYour guilds: 691 (4
 Check("tooltip of a stack", Tooltip(Link("700:30:1"), 200), "AdvancedTrader: 723 gold\nStack of 200: 144500" .. SOURCES)
 Check("  of a single item", Tooltip(Link("700:30:1"), 1), "AdvancedTrader: 723 gold" .. SOURCES)
 Check("  not from a suggested price", Tooltip(Link("701:30:1")),
-    "AdvancedTrader: 70 gold (sales average)\n--\nTTC: 90 (asking price)\nESO-Hub: 70 (sales average)")
+    "AdvancedTrader: 70 gold (the sites' sales average)\n--\nTTC: 90 (asking price)\nESO-Hub: 70 (sales average)")
 Check("  no price", Tooltip(Link("9:9:9")), nil)
 settings.showTooltipSources = false
 Check("  sources switched off", Tooltip(Link("700:30:1")), "AdvancedTrader: 723 gold")
+
+-- Averages, lowest and highest over all sources.
+settings.showTooltipSpreads = true
+local items = AdvancedTraderData.items
+items["710:30:1"] = "Pr156-145-183s1603Tr146-183s1483Hr145-150s120Ga160s43|s171-39-900c1646|l1200-39-15000c231"
+items["711:30:1"] = "Pg7.5s1Ga7.5s1|s7.5c1"
+items["712:30:1"] = "Pl0.4l1Hl0.4l1|l0.4-0.2-3c1"
+Check("averages: all on it", Tooltip(Link("710:30:1")), "AdvancedTrader: 156 gold\n--\nSuggested: 145 to 183\n"
+    .. "Sales average: 171 (1646 sales)\nSales range: 39 to 900\nAsking average: 1200 (231 listings)\nAsking range: 39 to 15000")
+Check("  one sale, no range", Tooltip(Link("711:30:1")), "AdvancedTrader: 8 gold (your guilds)\n--\nSales average: 8 (1 sale)")
+Check("  asking prices only", Tooltip(Link("712:30:1")),
+    "AdvancedTrader: <1 gold (asking prices only)\n--\nAsking average: <1 (1 listing)\nAsking range: <1 to 3")
+Check("  sources are read as before", Sources(Link("710:30:1")),
+    "TTC: 146 to 183, ESO-Hub: 145 to 150, Your guilds: 160 (43 sold)")
+Check("  file without them, no other addon: the guilds' part", Tooltip(Link("700:30:1")),
+    "AdvancedTrader: 723 gold\n--\nSuggested: 640 to 800\nSales average: 691 (43 sales)")
 settings.showTooltipPrice = false
 Check("  switched off", Tooltip(Link("700:30:1")), nil)
 
@@ -162,6 +181,29 @@ Check("  TTC's addon was not asked", asked, 0)
 Check("not in the file: TTC's addon is asked", Price(Link("704:30:1")), 90)
 Check("  highest", AdvancedTrader.GetPriceOfType(Link("704:30:1"), "highest"), 100)
 Check("  once", asked, 1)
+
+-- The same averages worked out in the game.
+local function Spread(spread)
+    return spread and string.format("%g, %g to %g, %d", spread.average, spread.lowest, spread.highest, spread.count) or "-"
+end
+local function Spreads(link)
+    local sold, asked = AdvancedTrader.GetSpreads(link)
+    return Spread(sold) .. " | " .. Spread(asked)
+end
+ttc.spreads = { SuggestedPrice = 146, SaleAvg = 600, SaleEntryCount = 43, Avg = 1400, Min = 39, Max = 15000, EntryCount = 98 }
+hub.spreads = { averageSales = 150, salesPriceMin = 100, salesPriceMax = 200, numberOfSales = 80, averageListing = 1000,
+    listingPriceMin = 50, listingPriceMax = 9000, numberOfListings = 133 }
+Check("averages in the game: each source counts the same, a range includes TTC's average", Spreads("spreads"),
+    "375, 100 to 600, 123 | 1200, 39 to 15000, 231")
+Check("  TTC's sales have no range", Spreads("both"), "500, 500 to 500, 9010 | 900, 900 to 900, 59")
+Check("  asking prices only", Spreads("asking"), "- | 800, 700 to 900, 12")
+Check("  unknown item", Spreads("nothing"), "- | -")
+ttc[Link("700:30:1")] = { SuggestedPrice = 1, SaleAvg = 709.5, SaleEntryCount = 7, Avg = 900, Min = 800, Max = 1000, EntryCount = 3 }
+Check("  file of an older client: guilds from the file, the rest from the addons", Spreads(Link("700:30:1")),
+    "700, 690.5 to 709.5, 50 | 900, 800 to 1000, 3")
+asked = 0
+Check("  in the client's file", Spreads(Link("710:30:1")), "171, 39 to 900, 1646 | 1200, 39 to 15000, 231")
+Check("    TTC's addon was not asked", asked, 0)
 AdvancedTraderData.region = "EU"
 Price = LoadPrices(false, false)
 Check("file of the other megaserver is ignored", Price(Link("700:30:1")), nil)

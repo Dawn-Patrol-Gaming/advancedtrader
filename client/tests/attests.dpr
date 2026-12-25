@@ -443,19 +443,22 @@ begin
 
     Market := BuildMarket(Guild, Hub, Ttc, Facts);
     Text := MarketText(Market.Items);
-    Check('three sources', Text.Contains('71198:30:1=Pr63.25-58-75s1603Tr60-75s1483Hr58-60s120Ga55.56s4'#10), Text);
-    Check('armor with trait and weight', Text.Contains('500:363:50=Pa600.63-400-801.25s5Ta801.25s2Ha400s3'#10), Text);
-    Check('potion by its effects', Text.Contains('54339:308:50:0:0:0:0:0:0:66309=Pl21-20-22l5Tl22l3Hl20l2'#10), Text);
-    Check('guild sales only', Text.Contains('900:30:1=Pg1000-900-1100s9Ga1000s9'#10), Text);
-    Check('one price: written once', Text.Contains('502:3:1=Pl15l1Hl15l1'#10), Text);
-    Check('writ with both prices', Text.Contains('119694:5:1:28:194:4:48:16:26:78000=Pl4500-4000-5000l6Tl4000l2Hl5000l4'#10), Text);
-    Check('alchemy writ with both prices', Text.Contains('119705:5:1:199:19:3:1:0:0:50000=Pl800-700-900l3Tl700l2Hl900l1'#10), Text);
+    Check('three sources', Text.Contains('71198:30:1=Pr63.25-58-75s1603Tr60-75s1483Hr58-60s120Ga55.56s4|s65-38-80c1607|l90-1-100c21'#10), Text);
+    Check('armor with trait and weight', Text.Contains('500:363:50=Pa600.63-400-801.25s5Ta801.25s2Ha400s3|s601-300-801c5|l701-100-901c7'#10), Text);
+    Check('potion by its effects', Text.Contains('54339:308:50:0:0:0:0:0:0:66309=Pl21-20-22l5Tl22l3Hl20l2|l21-15-25c5'#10), Text);
+    Check('guild sales only', Text.Contains('900:30:1=Pg1000-900-1100s9Ga1000s9|s1000-900-1100c9'#10), Text);
+    Check('one price: written once', Text.Contains('502:3:1=Pl15l1Hl15l1|l15c1'#10), Text);
+    Check('writ with both prices', Text.Contains('119694:5:1:28:194:4:48:16:26:78000=Pl4500-4000-5000l6Tl4000l2Hl5000l4|l4500-4000-5000c6'#10), Text);
+    Check('alchemy writ with both prices', Text.Contains('119705:5:1:199:19:3:1:0:0:50000=Pl800-700-900l3Tl700l2Hl900l1|l800-700-900c3'#10), Text);
     CheckNumber('priced by TTC', Market.FromTtc, 5);
     CheckText('questions left', string.Join(' ', Market.Wanted), '900:30:1 501:363:50');
     // Infused on weapons, armor and jewelry is one trait for TTC and three for the game; Charged exists on weapons only.
-    CheckText('writs', MarketText(Market.Writs), '119694:5:1:28:194:4:16:8=Pl4000l2Tl4000l2'#10 +
-      '119694:5:1:28:194:4:2:8=Pl4100l1Tl4100l1'#10'119694:5:1:28:194:4:33:8=Pl4000l2Tl4000l2'#10 +
-      '119694:5:1:28:194:4:4:8=Pl4000l2Tl4000l2'#10'119705:5:1:199:19:3:1:0:5=Pl700l2Tl700l2'#10);
+    CheckText('writs', MarketText(Market.Writs), '119694:5:1:28:194:4:16:8=Pl4000l2Tl4000l2|l4000c2'#10 +
+      '119694:5:1:28:194:4:2:8=Pl4100l1Tl4100l1|l4100c1'#10'119694:5:1:28:194:4:33:8=Pl4000l2Tl4000l2|l4000c2'#10 +
+      '119694:5:1:28:194:4:4:8=Pl4000l2Tl4000l2|l4000c2'#10'119705:5:1:199:19:3:1:0:5=Pl700l2Tl700l2|l700c2'#10);
+    CheckText('decimals only below 10 gold', TPriceSpread.Build(1.455, 0.25, 10.4, 3).Encode('s'), '|s1.46-0.25-10c3');
+    CheckText('a lowest price above the average is left out', TPriceSpread.Build(20, 21, 0, 1).Encode('s'), '|s20c1');
+    CheckText('no average, nothing to show', TPriceSpread.Build(0, 1, 2, 3).Encode('s'), '');
     CheckText('guild sales before asking prices', EncodeResult(TSourcePrice.Build(0, 0, 0, 0, 90, 8), Default(TSourcePrice), Guild[1]),
       'Pg1000-900-1100s9');
     CheckText('a sale average before guild sales', EncodeResult(Default(TSourcePrice), TSourcePrice.Build(0, 0, 700, 2, 0, 0), Guild[1]),
@@ -467,7 +470,7 @@ begin
     Text := BuildPriceFile(Content);
     Check('subtypes at level 1, writs left out', Text.Contains('subtypes = "3 30"'), Copy(Text, 1, 200));
     Check('questions in the file', Text.Contains(#10'"900:30:1 501:363:50",'#10), Copy(Text, 1, 300));
-    Check('item in the file', Text.Contains(#10'p["900:30:1"]="Pg1000-900-1100s9Ga1000s9"'#10));
+    Check('item in the file', Text.Contains(#10'p["900:30:1"]="Pg1000-900-1100s9Ga1000s9|s1000-900-1100c9"'#10));
 
     Market := BuildMarket(Guild, Hub, nil, Facts);
     Check('without TTC no writ prices', (Length(Market.Writs) = 0) and (Market.FromEsoHub = 7));
@@ -761,7 +764,7 @@ begin
   FileName := TPath.Combine(AFolder, '4000_1_1_610555.dat');
   TFile.WriteAllBytes(FileName, SampleFile(Now64));
   TDirectory.CreateDirectory(TPath.Combine(AFolder, 'AddOns\AdvancedTrader'));
-  TFile.WriteAllText(TPath.Combine(AFolder, 'AddOns\AdvancedTrader\AdvancedTrader.addon'),
+  TFile.WriteAllText(TPath.Combine(AFolder, 'AddOns\AdvancedTrader\AdvancedTrader.txt'),
     '## Title: AdvancedTrader'#13#10'## APIVersion: 101060 101061'#13#10);
 
   Facts := TAddonFacts.Create;

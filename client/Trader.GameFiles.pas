@@ -212,7 +212,7 @@ var
   Match: TMatch;
 begin
   Result := FALLBACK_API_VERSION;
-  Manifest := TPath.Combine(AAddOnsFolder, 'AdvancedTrader\AdvancedTrader.addon');
+  Manifest := TPath.Combine(AAddOnsFolder, 'AdvancedTrader\AdvancedTrader.txt');
   if not TFile.Exists(Manifest) then
     Exit;
   Match := TRegEx.Match(TFile.ReadAllText(Manifest, TEncoding.UTF8), '(?m)^## APIVersion: ([\d ]+)');

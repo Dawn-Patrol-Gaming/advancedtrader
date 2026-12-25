@@ -189,6 +189,15 @@ function AT.InitializeSettings()
         },
         {
             type = "checkbox",
+            name = "Averages, lowest and highest on tooltips",
+            tooltip = "Add the suggested range, and the average, lowest and highest of all sales and of all asking prices, from TTC, ESO-Hub and your own guilds together.",
+            getFunc = function() return sv.showTooltipSpreads end,
+            setFunc = function(value) sv.showTooltipSpreads = value end,
+            disabled = function() return not sv.showTooltipPrice end,
+            default = defaults.showTooltipSpreads,
+        },
+        {
+            type = "checkbox",
             name = "Sources on tooltips",
             tooltip = "Add a line each for what TTC, ESO-Hub and your own guilds say.",
             getFunc = function() return sv.showTooltipSources end,

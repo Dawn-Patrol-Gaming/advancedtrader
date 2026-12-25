@@ -1165,7 +1165,7 @@ function Game.Login(saved, options)
     AT.RoundPrice = function(price) return math.floor(price * 100 + 0.5) / 100 end
     AT.FormatGold = function(value) return ZO_CommaDelimitNumber(zo_round(value)) end
     dofile("Deal.lua")
-    for line in io.lines("AdvancedTrader.addon") do
+    for line in io.lines("AdvancedTrader.txt") do
         local path = line:match("^(store/[%w_]+%.%a+)")
         if path and path:find("%.xml$") then Game.LoadXml(path) elseif path then dofile(path) end
     end

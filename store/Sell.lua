@@ -25,9 +25,10 @@ local filterText = ""
 local category, itemType = ITEM_TYPE_DISPLAY_CATEGORY_ALL, nil -- what the icons are set to, see Groups.lua
 local sortKey, sortDescending = "total", true
 local items = {} -- as shown, so without what's in collapsed groups
-local listing = {} -- [item id] = true while it's being listed
+local listing = {} -- [item id] = how many listings of it are still to be made
 
--- The listing being made: item, quantity, unitPrice (not rounded, so that a total typed in stays exact).
+-- The listing being made: item, quantity, unitPrice (not rounded, so that a total typed in stays exact), and
+-- times, how many of these listings to make from the stack.
 local offer = nil
 
 local function GetUnits()
@@ -37,6 +38,43 @@ end
 local PRICE_NOTES = {
     last = "Your last price", ours = "AdvancedTrader's price", vendor = "No price known; three times the vendor price",
 }
+
+-- As often as the quantity fits into the stack and there are listings left. How many are left isn't known while
+-- something is being fetched from the bank; the store refuses what's too many then.
+local function GetMaxTimes()
+    local max = math.floor(offer.item.stackCount / offer.quantity)
+    local count, limit = Store.GetListingCounts(Store.guildId)
+    if count then max = math.min(max, limit - count - Store.CountRequests("post")) end
+    return math.max(max, 1)
+end
+
+local function GetTimes()
+    return math.min(offer.times, GetMaxTimes())
+end
+
+function Sell.GetListText()
+    local times = offer and GetTimes() or 1
+    return times > 1 and string.format("List it %d times", times) or "List it"
+end
+
+-- The number of listings and what depends on it. What's being typed in the other fields is left alone.
+local function UpdateTimes(source)
+    if not offer then return end
+    local times, max = GetTimes(), GetMaxTimes()
+    form.times.SetValue(tostring(times), source == nil)
+    if source ~= "timesSlider" or max == 1 then
+        form.timesSlider.SetRange(1, math.max(max, 2), 1, times)
+        form.timesSlider:SetEnabled(max > 1)
+    end
+    form.timesCaption:SetText(max > 1 and string.format("Listings of %d, up to %d", offer.quantity, max) or "Listings")
+    form.totalCaption:SetText(times > 1 and "Total of each listing" or "Total")
+
+    local fee, cut, profit = GetTradingHousePostPriceInfo(Store.GetTotal(offer.item.link, offer.quantity, offer.unitPrice))
+    form.fees:SetText(string.format("Listing fee %s\nStore's cut %s", AT.FormatGold(fee * times), AT.FormatGold(cut * times)))
+    form.profit:SetText("You get " .. AT.FormatGold(profit * times)
+        .. (times > 1 and string.format(" (%d x %s)", times, AT.FormatGold(profit)) or ""))
+    form.list.label:SetText(Sell.GetListText())
+end
 
 -- The number of items a stack counts for and what one costs is shown in three ways that follow each other:
 -- price each, total and the sliders. source: the one being changed by hand.
@@ -58,9 +96,7 @@ local function UpdateForm(source)
         form.priceSlider.SetRange(0, top, top > 200 and 1 or 0.01, offer.unitPrice)
     end
 
-    local fee, cut, profit = GetTradingHousePostPriceInfo(total)
-    form.fees:SetText(string.format("Listing fee %s\nStore's cut %s", AT.FormatGold(fee), AT.FormatGold(cut)))
-    form.profit:SetText("You get " .. AT.FormatGold(profit))
+    UpdateTimes(source)
 
     local last, ours = Store.GetLastPrice(item.link), item.unitPrice
     form.lastPrice.SetEnabled(last ~= nil)
@@ -81,6 +117,13 @@ local function SetQuantity(quantity, source)
     if not offer or not quantity then return end
     offer.quantity = zo_clamp(zo_round(quantity), 1, offer.item.maxQuantity)
     UpdateForm(source)
+end
+
+local function SetTimes(times, source)
+    if not offer or not times then return end
+    offer.times = zo_clamp(zo_round(times), 1, GetMaxTimes())
+    UpdateTimes(source)
+    Store.UpdateKeybinds()
 end
 
 local function SetUnitPrice(price, source, from)
@@ -110,6 +153,7 @@ local function UpdateStatus()
         local count, max = Store.GetListingCounts(Store.guildId)
         page.panel.counts:SetText(count and string.format("%d of %d listings used", count, max) or "")
     end
+    UpdateTimes("status") -- the number of listings left may have changed
     local canList, reason = CanList()
     form.list.SetEnabled(canList)
     form.problem:SetText(reason or "")
@@ -119,7 +163,7 @@ end
 local function Pick(item)
     if item then
         local quantity, unitPrice, from = Store.GetStartingOffer(item)
-        offer = { item = item, quantity = quantity, unitPrice = unitPrice, from = from }
+        offer = { item = item, quantity = quantity, unitPrice = unitPrice, from = from, times = 1 }
         Widgets.FillItemCell(form.picked, item,
             string.format("%s in your %s", ZO_CommaDelimitNumber(item.stackCount), bag.name))
     else
@@ -186,11 +230,11 @@ end
 
 function Sell.List()
     if not CanList() then return end
-    local item, quantity = offer.item, offer.quantity
-    listing[item.id] = true
+    local item, times = offer.item, GetTimes()
+    listing[item.id] = times
     local nextItem = NextItem(item)
-    Store.ListItem(Store.guildId, item, quantity, offer.unitPrice, function(success, errorText, listed)
-        listing[item.id] = nil
+    Store.ListItem(Store.guildId, item, offer.quantity, offer.unitPrice, times, function(success, errorText, listed, left)
+        listing[item.id] = left > 0 and left or nil
         Store.OnListed(listed, success, errorText)
         if Store.IsPageShown("sell") then UpdateItems(true) end
     end)
@@ -268,13 +312,13 @@ local function SetUpItems()
         template = "AdvancedTrader_SellRow", rowHeight = 46,
         parts = { "Icon", "Stack", "Name", "Note", "Total", "StackCount", "UnitPrice" },
         Fill = function(row, item)
-            local last = Store.GetLastPrice(item.link)
-            Widgets.FillItemCell(row, item, listing[item.id] and "Being listed..."
+            local last, left = Store.GetLastPrice(item.link), listing[item.id]
+            Widgets.FillItemCell(row, item, left and (left > 1 and string.format("Being listed, %d to go...", left) or "Being listed...")
                 or last and "Last listed at " .. Widgets.FormatUnitPrice(last) or "")
             row.total:SetText(item.total and AT.FormatGold(item.total) or "-")
             row.stackCount:SetText(ZO_CommaDelimitNumber(item.stackCount))
             row.unitPrice:SetText(item.unitPrice and Widgets.FormatUnitPrice(item.unitPrice) or "-")
-            row:SetAlpha(listing[item.id] and 0.45 or 1)
+            row:SetAlpha(left and 0.45 or 1)
         end,
         IsChosen = function(item) return offer ~= nil and offer.item.id == item.id end,
         OnEnter = function(row, item)
@@ -315,8 +359,9 @@ local function SetUpItems()
 end
 
 local function SetUpForm()
-    Widgets.FindParts(form, "Picked", "QuantitySlider", "Quantity", "EachCaption", "PriceSlider", "UnitPrice", "LastPrice",
-        "OurPrice", "PriceNote", "Total", "Compare", "Fees", "Profit", "List", "Problem")
+    Widgets.FindParts(form, "Picked", "QuantitySlider", "Quantity", "TimesCaption", "TimesSlider", "Times", "EachCaption",
+        "PriceSlider", "UnitPrice", "LastPrice", "OurPrice", "PriceNote", "TotalCaption", "Total", "Compare", "Fees", "Profit",
+        "List", "Problem")
     Widgets.FindParts(form.picked, "Icon", "Stack", "Name", "Note")
 
     local function SetUpNumber(field, OnChange, isWhole)
@@ -328,9 +373,11 @@ local function SetUpForm()
         field.OnLeave = function() UpdateForm() end -- shows what was made of it, say 50 for 500 when there are 50
     end
     SetUpNumber(form.quantity, function(number) SetQuantity(number, "quantity") end, true)
+    SetUpNumber(form.times, function(number) SetTimes(number, "times") end, true)
     SetUpNumber(form.unitPrice, function(number) SetUnitPrice(number, "unitPrice") end)
     SetUpNumber(form.total, SetTotal, true)
     Widgets.SetUpSlider(form.quantitySlider, function(value) SetQuantity(value, "quantitySlider") end)
+    Widgets.SetUpSlider(form.timesSlider, function(value) SetTimes(value, "timesSlider") end)
     Widgets.SetUpSlider(form.priceSlider, function(value)
         SetUnitPrice(value >= 100 and zo_round(value) or AT.RoundPrice(value), "priceSlider")
     end)

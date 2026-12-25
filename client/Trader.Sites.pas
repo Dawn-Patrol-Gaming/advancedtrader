@@ -6,10 +6,10 @@ unit Trader.Sites;
   Either site may be missing. The files are read on the user's own computer only; none of their data belongs in the repository.
 
   ESO-Hub: LibEsoHubPrices\PriceDataNA*.lua, one text per item link:   ["71198:30:1:0:0:0:0:0:0:0"]="tl:7,a:45,sltl:3,sla:44,slsl:40,slsm:48"
-    tl/a/sl/sm listings, average and suggested range; sltl/sla/slsl/slsm the same for sales.
+    tl/a/sl/sm listings, average and suggested range, l/m lowest and highest; sltl/sla/slsl/slsm/sll/slm the same for sales.
   TTC: TamrielTradeCentre\PriceTableNA.lua, nested tables by TTC's item number, quality, level, trait and then
     armor weight, or potion effects ("0|2"), or for writs wanted item, quality, vouchers and trait; -1 stands for none.
-    A average asking price, EC listings, SA/SE the same for sales, S the low end of the suggested range.
+    A average asking price, N/X lowest and highest, EC listings, SA/SE average and number of sales, S the low end of the suggested range.
     ItemLookUpTable_EN.lua has the item numbers by name and special type.
 }
 
@@ -21,13 +21,24 @@ uses
 type
   TPriceKind = (pkNone, pkSuggested, pkAverage, pkAsking);
 
+  // What sales or listings of an item went for: average, lowest and highest per piece. Average is 0 when nothing is known.
+  TPriceSpread = record
+    Average, Low, High: Double;
+    Count: Integer;
+    // A source without a lowest or highest price (TTC has none for sales) has its average there.
+    class function Build(AAverage, ALow, AHigh: Double; ACount: Integer): TPriceSpread; static;
+    // For the price file, e.g. |s171-39-900c123; see Price.lua
+    function Encode(AKind: Char): string;
+  end;
+
   // The best a source has to say about an item: its suggested range, else its average sale, else its average asking price. The price order never needs
-  // the lesser ones.
+  // the lesser ones; Sold and Asked are for the tooltip only.
   TSourcePrice = record
     Kind: TPriceKind;
     Low, High: Double; // the same unless Kind is pkSuggested
     Count: Integer; // sales, or listings when no sale is known
     CountIsSales: Boolean;
+    Sold, Asked: TPriceSpread; // not filled by Build
     class function Build(ALow, AHigh, ASale: Double; ASaleCount: Integer; AAsking: Double; AAskingCount: Integer): TSourcePrice; static;
     // For the price file, e.g. Tr640-800s1483; see Price.lua
     function Encode(ASource: Char): string;
@@ -154,6 +165,43 @@ begin
   end;
 end;
 
+{ TPriceSpread }
+
+class function TPriceSpread.Build(AAverage, ALow, AHigh: Double; ACount: Integer): TPriceSpread;
+begin
+  Result := Default(TPriceSpread);
+  if AAverage <= 0 then
+    Exit;
+  Result.Average := AAverage;
+  Result.Low := AAverage;
+  Result.High := AAverage;
+  if (ALow > 0) and (ALow < AAverage) then
+    Result.Low := ALow;
+  if AHigh > AAverage then
+    Result.High := AHigh;
+  Result.Count := ACount;
+end;
+
+function TPriceSpread.Encode(AKind: Char): string;
+
+  // The tooltip shows whole gold, so decimals only matter for the cheapest items.
+  function Text(AValue: Double): string;
+  begin
+    if AValue < 10 then
+      Result := FormatPrice(AValue)
+    else
+      Result := FormatFloat('0', AValue, TFormatSettings.Invariant);
+  end;
+
+begin
+  if Average <= 0 then
+    Exit('');
+  Result := '|' + AKind + Text(Average);
+  if Text(Low) <> Text(High) then
+    Result := Result + '-' + Text(Low) + '-' + Text(High);
+  Result := Result + 'c' + IntToStr(Count);
+end;
+
 { TSourcePrice }
 
 class function TSourcePrice.Build(ALow, AHigh, ASale: Double; ASaleCount: Integer; AAsking: Double; AAskingCount: Integer): TSourcePrice;
@@ -227,9 +275,13 @@ function ParseEsoHubPrice(const AText: string): TSourcePrice;
 var
   Part, Name: string;
   Colon: Integer;
-  Value, SaleLow, SaleHigh, AskingLow, AskingHigh, Sale, Asking: Double;
+  Value, SaleLow, SaleHigh, AskingLow, AskingHigh, Sale, Asking, SaleMin, SaleMax, AskingMin, AskingMax: Double;
   Sales, Listings: Integer;
 begin
+  SaleMin := 0;
+  SaleMax := 0;
+  AskingMin := 0;
+  AskingMax := 0;
   SaleLow := 0;
   SaleHigh := 0;
   AskingLow := 0;
@@ -256,6 +308,14 @@ begin
       Sale := Value
     else if Name = 'a' then
       Asking := Value
+    else if Name = 'sll' then
+      SaleMin := Value
+    else if Name = 'slm' then
+      SaleMax := Value
+    else if Name = 'l' then
+      AskingMin := Value
+    else if Name = 'm' then
+      AskingMax := Value
     else if Name = 'sltl' then
       Sales := Trunc(Value)
     else if Name = 'tl' then
@@ -269,6 +329,8 @@ begin
     SaleHigh := AskingHigh;
   end; // if (SaleLow <= 0) and (SaleHigh <= 0) then
   Result := TSourcePrice.Build(SaleLow, SaleHigh, Sale, Sales, Asking, Listings);
+  Result.Sold := TPriceSpread.Build(Sale, SaleMin, SaleMax, Sales);
+  Result.Asked := TPriceSpread.Build(Asking, AskingMin, AskingMax, Listings);
 end;
 
 procedure TEsoHubPrices.LoadFromBytes(const AData: TBytes);
@@ -359,9 +421,12 @@ end;
 procedure TTtcPrices.ReadNode(AReader: TLuaReader; const APath: string);
 var
   Key: string;
-  Value, Suggested, Sale, Asking: Double;
+  Value, Suggested, Sale, Asking, AskingMin, AskingMax: Double;
   Sales, Listings: Integer;
+  Price: TSourcePrice;
 begin
+  AskingMin := 0;
+  AskingMax := 0;
   Suggested := 0;
   Sale := 0;
   Asking := 0;
@@ -384,6 +449,10 @@ begin
       // TTC reads both the long and the short names.
       if (Key = 'A') or (Key = 'Avg') then
         Asking := Value
+      else if (Key = 'N') or (Key = 'Min') then
+        AskingMin := Value
+      else if (Key = 'X') or (Key = 'Max') then
+        AskingMax := Value
       else if (Key = 'S') or (Key = 'SuggestedPrice') then
         Suggested := Value
       else if (Key = 'SA') or (Key = 'SaleAvg') then
@@ -401,7 +470,12 @@ begin
   end; // while not AReader.Take('}') do
   // TTC itself ignores an entry without an average asking price.
   if Asking > 0 then
-    AddPrice(APath, TSourcePrice.Build(Suggested, Suggested * TTC_RANGE, Sale, Sales, Asking, Listings));
+  begin
+    Price := TSourcePrice.Build(Suggested, Suggested * TTC_RANGE, Sale, Sales, Asking, Listings);
+    Price.Sold := TPriceSpread.Build(Sale, 0, 0, Sales);
+    Price.Asked := TPriceSpread.Build(Asking, AskingMin, AskingMax, Listings);
+    AddPrice(APath, Price);
+  end; // if Asking > 0 then
 end;
 
 procedure TTtcPrices.LoadPrices(const AData: TBytes);

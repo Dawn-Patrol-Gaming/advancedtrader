@@ -109,10 +109,13 @@ function Store.GetSellItems(bagId, text, category, itemType)
     return items
 end
 
--- Whether the slot still holds the item it did when the list was made.
-function Store.IsOfferThere(offer)
-    return GetItemLink(offer.bagId, offer.slotIndex, LINK_STYLE_DEFAULT) == offer.link
+-- Why an offer can't be listed anymore, or nil. The queue can take a moment, and the bag can have changed meanwhile.
+function Store.GetOfferProblem(offer)
+    -- One of several from the same stack, and an earlier one failed: that was said already.
+    if offer.batch.hasFailed then return Store.DROPPED end
+    local isThere = GetItemLink(offer.bagId, offer.slotIndex, LINK_STYLE_DEFAULT) == offer.link
         and (GetSlotStackSize(offer.bagId, offer.slotIndex)) >= offer.quantity
+    return not isThere and "the item isn't there anymore" or nil
 end
 
 -- Listing -------------------------------------------------------------------------------------------
@@ -160,9 +163,9 @@ local function QueuePost(guildId, offer, OnDone)
     Store.QueueRequest({
         kind = "post", guildId = guildId, response = TRADING_HOUSE_RESULT_POST_PENDING,
         Start = function(request)
-            -- The queue can take a moment, and the bag can have changed meanwhile.
-            if not Store.IsOfferThere(offer) then
-                Store.FailRequest(request, "the item isn't there anymore")
+            local problem = Store.GetOfferProblem(offer)
+            if problem then
+                Store.FailRequest(request, problem)
             elseif offer.bagId ~= BAG_BACKPACK or (GetSlotStackSize(offer.bagId, offer.slotIndex)) ~= offer.quantity then
                 -- A part of a stack, or anything from the craft bag.
                 Store.MoveToBackpack(offer, function(slotIndex) Post(offer, slotIndex) end,
@@ -201,17 +204,31 @@ local function WithdrawAndPost(guildId, offer, OnDone)
     end)
 end
 
--- item: from GetSellItems. unitPrice: per piece, or per voucher.
-function Store.ListItem(guildId, item, quantity, unitPrice, OnDone)
-    local offer = {
-        bagId = item.bagId, slotIndex = item.slotIndex, link = item.link, quantity = quantity,
-        price = Store.GetTotal(item.link, quantity, unitPrice),
-    }
+-- item: from GetSellItems. unitPrice: per piece, or per voucher. times: how many listings of that quantity to make, one
+-- after the other; when one fails, the rest isn't tried. OnDone(success, errorText, offer, left) is called for each,
+-- left being how many are still to come.
+function Store.ListItem(guildId, item, quantity, unitPrice, times, OnDone)
     local name = Store.GetPriceName(item.link)
     GetRemembered("lastPrices")[name] = unitPrice
     GetRemembered("lastQuantities")[name] = quantity
-    local List = Store.IsBankBag(offer.bagId) and WithdrawAndPost or QueuePost
-    List(guildId, offer, OnDone)
+
+    local batch = { left = times, hasFailed = false }
+    local function Done(success, errorText, offer)
+        batch.left = batch.left - 1
+        if not success and errorText ~= Store.DROPPED then
+            batch.hasFailed = true
+            if batch.left > 0 then errorText = string.format("%s (%d more not listed)", errorText, batch.left) end
+        end
+        OnDone(success, errorText, offer, batch.left)
+    end
+    local List = Store.IsBankBag(item.bagId) and WithdrawAndPost or QueuePost
+    for _ = 1, times do
+        -- Each its own: on the way through the backpack it's in another slot than the rest of the stack.
+        List(guildId, {
+            bagId = item.bagId, slotIndex = item.slotIndex, link = item.link, quantity = quantity,
+            price = Store.GetTotal(item.link, quantity, unitPrice), batch = batch,
+        }, Done)
+    end
 end
 
 -- Your listings ------------------------------------------------------------------------------------

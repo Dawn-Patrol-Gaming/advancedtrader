@@ -37,8 +37,9 @@ local function GetTTCData(itemLink)
     return {
         name = "TTC",
         low = low, high = low and low * TTC_RANGE,
-        sale = Positive(info.SaleAvg), saleCount = info.SaleEntryCount or 0,
+        sale = Positive(info.SaleAvg), saleCount = info.SaleEntryCount or 0, -- no lowest and highest
         asking = Positive(info.Avg), askingCount = info.EntryCount or 0,
+        askingLow = Positive(info.Min), askingHigh = Positive(info.Max),
     }
 end
 
@@ -57,7 +58,9 @@ local function GetEsoHubData(itemLink)
         name = "ESO-Hub",
         low = low, high = high,
         sale = Positive(data.averageSales), saleCount = data.numberOfSales or 0,
+        saleLow = Positive(data.salesPriceMin), saleHigh = Positive(data.salesPriceMax),
         asking = Positive(data.averageListing), askingCount = data.numberOfListings or 0,
+        askingLow = Positive(data.listingPriceMin), askingHigh = Positive(data.listingPriceMax),
     }
 end
 
@@ -122,7 +125,7 @@ local BASIS = { r = "suggested", a = "average", g = "guild", l = "asking" }
 
 -- "Pr722.5-640-800s1603Tr640-800s1483...": the finished prices come first, with what they're based on,
 -- average, lowest, highest and the number of sales (s) or listings (l). One number stands for all three
--- when they're the same. The rest is for GetSources.
+-- when they're the same. The rest is for GetSources and GetSpreads.
 local function ReadFinishedPrice(text)
     local basis, price, lowest, highest, countKind, count, rest =
         text:match("^P(%l)([%d.]+)%-?([%d.]*)%-?([%d.]*)(%l)(%d+)(.*)$")
@@ -164,6 +167,30 @@ end
 
 -- For items the client has no price for ----------------------------------------------------------
 
+-- Average, lowest and highest over all sources; what is "sale" or "asking". Every source counts the same for
+-- the average, as in the price itself. BlendSpreads in the client does the same.
+local function Blend(sources, what, guild)
+    local sum, found, count, lowest, highest = 0, 0, 0, nil, nil
+    local function Add(average, low, high, number)
+        if not average then return end
+        sum, found, count = sum + average, found + 1, count + number
+        lowest = math.min(lowest or average, low or average, average)
+        highest = math.max(highest or average, high or average, average)
+    end
+    for _, source in ipairs(sources) do
+        Add(source[what], source[what .. "Low"], source[what .. "High"], source[what .. "Count"])
+    end
+    if guild then Add(guild.price, nil, nil, guild.count) end
+    return found > 0 and { average = sum / found, lowest = lowest, highest = highest, count = count } or nil
+end
+
+local function GetSiteData(itemLink)
+    local sources = {}
+    sources[#sources + 1] = GetTTCData(itemLink)
+    sources[#sources + 1] = GetEsoHubData(itemLink)
+    return sources
+end
+
 -- The numbers of a source that count for the low and the high end.
 local STEPS = {
     { basis = "suggested", low = "low", high = "high" },
@@ -172,10 +199,7 @@ local STEPS = {
 }
 
 local function Compute(itemLink)
-    local sources = {}
-    sources[#sources + 1] = GetTTCData(itemLink)
-    sources[#sources + 1] = GetEsoHubData(itemLink)
-
+    local sources = GetSiteData(itemLink)
     local sales, listings = 0, 0
     for i = 1, #sources do
         sales = sales + sources[i].saleCount
@@ -238,6 +262,35 @@ function AT.GetPriceOfType(itemLink, priceType)
     if priceType == "lowest" then return entry.lowest end
     if priceType == "highest" then return entry.highest end
     return entry.price
+end
+
+-- "|s171-39-900c123": average, lowest, highest and count of the sales, or with an l of the asking prices.
+-- One number stands for all three when they're the same.
+local function ReadSpread(text, letter)
+    local average, lowest, highest, count =
+        text:match("|" .. letter .. "([%d.]+)%-?([%d.]*)%-?([%d.]*)c(%d+)")
+    average = tonumber(average)
+    return average and { average = average, lowest = tonumber(lowest) or average,
+        highest = tonumber(highest) or average, count = tonumber(count) } or nil
+end
+
+-- What the item sold for and what is asked for it, over all sources, for tooltips only: two tables with
+-- average, lowest, highest and count; nil for what isn't known.
+function AT.GetSpreads(itemLink)
+    local entry = GetEntry(itemLink)
+    if not entry then return nil end
+    if not entry.hasSpreads then
+        entry.hasSpreads = true
+        if entry.sourceText and entry.sourceText:find("|", 1, true) then
+            entry.sold, entry.asked = ReadSpread(entry.sourceText, "s"), ReadSpread(entry.sourceText, "l")
+        else
+            -- Not in the client's file, or the file is from a client that didn't write them yet.
+            local sources = entry.sourceText and GetSiteData(itemLink) or entry.sources
+            local _, guild = GetSources(entry)
+            entry.sold, entry.asked = Blend(sources, "sale", guild), Blend(sources, "asking")
+        end
+    end
+    return entry.sold, entry.asked
 end
 
 -- Full breakdown, for /atprice.

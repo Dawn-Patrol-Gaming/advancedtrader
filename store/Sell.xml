@@ -78,67 +78,78 @@
                     <Anchor point="TOPRIGHT" offsetX="-16" offsetY="103"/>
                 </Control>
 
-                <!-- "Price per voucher" for writs. -->
-                <Label name="$(parent)EachCaption" inherits="AdvancedTrader_FormCaption" text="Price each">
+                <!-- How many listings of that quantity; Sell.lua adds how many are possible to the caption. -->
+                <Label name="$(parent)TimesCaption" inherits="AdvancedTrader_FormCaption" text="Listings">
                     <Anchor point="TOPLEFT" offsetX="16" offsetY="146"/>
                 </Label>
-                <Slider name="$(parent)PriceSlider" inherits="AdvancedTrader_FormSlider">
+                <Slider name="$(parent)TimesSlider" inherits="AdvancedTrader_FormSlider">
                     <Anchor point="TOPLEFT" offsetX="16" offsetY="172"/>
                 </Slider>
-                <Control name="$(parent)UnitPrice" inherits="AdvancedTrader_FormField">
+                <Control name="$(parent)Times" inherits="AdvancedTrader_FormField">
                     <Anchor point="TOPRIGHT" offsetX="-16" offsetY="165"/>
+                </Control>
+
+                <!-- "Price per voucher" for writs. -->
+                <Label name="$(parent)EachCaption" inherits="AdvancedTrader_FormCaption" text="Price each">
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="208"/>
+                </Label>
+                <Slider name="$(parent)PriceSlider" inherits="AdvancedTrader_FormSlider">
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="234"/>
+                </Slider>
+                <Control name="$(parent)UnitPrice" inherits="AdvancedTrader_FormField">
+                    <Anchor point="TOPRIGHT" offsetX="-16" offsetY="227"/>
                 </Control>
 
                 <Control name="$(parent)LastPrice" inherits="AdvancedTrader_Button">
                     <Dimensions x="170" y="30"/>
-                    <Anchor point="TOPLEFT" offsetX="16" offsetY="206"/>
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="268"/>
                     <Controls>
                         <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText"/>
                     </Controls>
                 </Control>
                 <Control name="$(parent)OurPrice" inherits="AdvancedTrader_Button">
                     <Dimensions x="170" y="30"/>
-                    <Anchor point="TOPRIGHT" offsetX="-16" offsetY="206"/>
+                    <Anchor point="TOPRIGHT" offsetX="-16" offsetY="268"/>
                     <Controls>
                         <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText"/>
                     </Controls>
                 </Control>
                 <Label name="$(parent)PriceNote" inherits="AdvancedTrader_FormNote">
-                    <Anchor point="TOPLEFT" offsetX="16" offsetY="240"/>
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="302"/>
                 </Label>
 
                 <Backdrop name="$(parent)Line" centerColor="3D424D" edgeColor="00000000">
                     <Edge edgeSize="1"/>
                     <Dimensions x="348" y="1"/>
-                    <Anchor point="TOPLEFT" offsetX="16" offsetY="268"/>
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="330"/>
                 </Backdrop>
 
                 <Label name="$(parent)TotalCaption" inherits="AdvancedTrader_FormCaption" text="Total">
-                    <Anchor point="TOPLEFT" offsetX="16" offsetY="280"/>
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="342"/>
                 </Label>
                 <Control name="$(parent)Total" inherits="AdvancedTrader_FormField">
-                    <Anchor point="TOPRIGHT" offsetX="-16" offsetY="278"/>
+                    <Anchor point="TOPRIGHT" offsetX="-16" offsetY="340"/>
                 </Control>
                 <Label name="$(parent)Compare" inherits="AdvancedTrader_FormNote">
-                    <Anchor point="TOPLEFT" offsetX="16" offsetY="314"/>
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="376"/>
                 </Label>
                 <Label name="$(parent)Fees" inherits="AdvancedTrader_FormNote" maxLineCount="2">
                     <Dimensions x="348" y="40"/>
-                    <Anchor point="TOPLEFT" offsetX="16" offsetY="338"/>
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="400"/>
                 </Label>
                 <Label name="$(parent)Profit" inherits="AdvancedTrader_Text" font="AdvancedTraderFontTitle" color="EDC959">
                     <Dimensions x="348" y="28"/>
-                    <Anchor point="TOPLEFT" offsetX="16" offsetY="384"/>
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="446"/>
                 </Label>
                 <Control name="$(parent)List" inherits="AdvancedTrader_Button">
                     <Dimensions x="348" y="40"/>
-                    <Anchor point="TOPLEFT" offsetX="16" offsetY="424"/>
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="486"/>
                     <Controls>
                         <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="List it"/>
                     </Controls>
                 </Control>
                 <Label name="$(parent)Problem" inherits="AdvancedTrader_FormNote" color="F58C40">
-                    <Anchor point="TOPLEFT" offsetX="16" offsetY="468"/>
+                    <Anchor point="TOPLEFT" offsetX="16" offsetY="530"/>
                 </Label>
             </Controls>
         </Control>

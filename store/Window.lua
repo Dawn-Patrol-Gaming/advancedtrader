@@ -207,7 +207,7 @@ local function GetMainAction()
         local item = Store.Browse.GetHovered()
         if item and Store.CanBuy(item) then return "Buy", function() Store.Browse.Buy(item) end end
     elseif currentPage == "sell" then
-        if Store.Sell.CanList() then return "List it", Store.Sell.List end
+        if Store.Sell.CanList() then return Store.Sell.GetListText(), Store.Sell.List end
     elseif currentPage == "listings" then
         local item = Store.Listings.GetHovered()
         if item and not item.state then return "Take down", function() Store.Listings.Cancel(item) end end

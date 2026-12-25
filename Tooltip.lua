@@ -2,11 +2,18 @@
 --   AdvancedTrader: 720 gold
 --   Stack of 200: 144,000
 --
+--   Suggested: 640 to 800
+--   Sales average: 698 (1,646 sales)
+--   Sales range: 250 to 1,500
+--   Asking average: 1,105 (231 listings)
+--   Asking range: 400 to 15,000
+--
 --   TTC: 640 to 800
 --   ESO-Hub: 700 to 750
 --   Your guilds: 690 (43 sold)
 -- Meant to replace the blocks TTC and ESO-Hub add themselves; the setting hideOtherTooltips turns
--- those off. The first line is the one number deal ratings and listing pre-fill are based on.
+-- those off. The first line is the one number deal ratings and listing pre-fill are based on; the second
+-- block is all sources together.
 
 local AT = AdvancedTrader
 
@@ -15,7 +22,7 @@ local TEXT_COLOR = "C5C29E"
 local NUMBER_COLOR = "FFFFFF"
 
 -- Said only when the price isn't based on a suggested price.
-local BASIS_NOTE = { average = " (sales average)", guild = " (your guilds)", asking = " (asking prices only)" }
+local BASIS_NOTE = { average = " (the sites' sales average)", guild = " (your guilds)", asking = " (asking prices only)" }
 
 local function Line(labelColor, label, text)
     return string.format("|c%s%s:|r |c%s%s|r", labelColor, label, NUMBER_COLOR, text)
@@ -33,6 +40,35 @@ local function PriceText(itemLink, stackCount)
     return text
 end
 
+local function Range(low, high)
+    low, high = AT.FormatGold(low), AT.FormatGold(high)
+    return low == high and low or low .. " to " .. high
+end
+
+local function AddSpread(lines, name, spread, one, many)
+    if not spread then return end
+    local count = ""
+    if spread.count > 0 then
+        count = string.format(" (%s %s)", ZO_CommaDelimitNumber(spread.count), spread.count == 1 and one or many)
+    end
+    lines[#lines + 1] = Line(TEXT_COLOR, name .. " average", AT.FormatGold(spread.average) .. count)
+    if AT.FormatGold(spread.lowest) ~= AT.FormatGold(spread.highest) then
+        lines[#lines + 1] = Line(TEXT_COLOR, name .. " range", Range(spread.lowest, spread.highest))
+    end
+end
+
+local function SpreadText(itemLink)
+    local lines = {}
+    if select(3, AT.GetReferencePrice(itemLink)) == "suggested" then
+        lines[1] = Line(TEXT_COLOR, "Suggested",
+            Range(AT.GetPriceOfType(itemLink, "lowest"), AT.GetPriceOfType(itemLink, "highest")))
+    end
+    local sold, asked = AT.GetSpreads(itemLink)
+    AddSpread(lines, "Sales", sold, "sale", "sales")
+    AddSpread(lines, "Asking", asked, "listing", "listings")
+    return table.concat(lines, "\n")
+end
+
 local function SourceText(itemLink)
     local lines = {}
     for _, source in ipairs(AT.GetSourceTexts(itemLink)) do
@@ -41,20 +77,26 @@ local function SourceText(itemLink)
     return table.concat(lines, "\n")
 end
 
--- For the offline test as well: the texts for the tooltip, without the control.
+-- For the offline test as well: the texts for the tooltip, without the control. The price, then the blocks
+-- below it.
 function AT.GetTooltipTexts(itemLink, stackCount)
     if not AT.sv.showTooltipPrice then return nil end
     local price = PriceText(itemLink, stackCount)
     if not price then return nil end
-    return price, AT.sv.showTooltipSources and SourceText(itemLink) or nil
+    local blocks = {}
+    if AT.sv.showTooltipSpreads then blocks[#blocks + 1] = SpreadText(itemLink) end
+    if AT.sv.showTooltipSources then blocks[#blocks + 1] = SourceText(itemLink) end
+    return price, blocks
 end
 
 local function AddPriceLine(control, itemLink, stackCount)
-    local price, sources = AT.GetTooltipTexts(itemLink, stackCount)
+    local price, blocks = AT.GetTooltipTexts(itemLink, stackCount)
     if not price then return end
     ZO_Tooltip_AddDivider(control)
     control:AddLine(price, "ZoFontWinH4")
-    if sources and sources ~= "" then control:AddLine(sources) end
+    for _, text in ipairs(blocks) do
+        if text ~= "" then control:AddLine(text) end
+    end
 end
 
 -- The switches of TTC's and ESO-Hub's own tooltip blocks: the settings table, the names in it, and whose

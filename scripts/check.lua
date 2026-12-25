@@ -12,10 +12,10 @@
 -- Adapted from WritCrafter's scripts/check.lua.
 
 local ADDONS = {
-    { dir = ".", manifest = "AdvancedTrader.addon", globals = { AdvancedTrader = true, AdvancedTraderSearchesVars = true },
+    { dir = ".", manifest = "AdvancedTrader.txt", globals = { AdvancedTrader = true, AdvancedTraderSearchesVars = true },
       skip = { [".git"] = true, docs = true, scripts = true, tests = true, [".claude"] = true, client = true, LibHistoireStub = true,
                AdvancedTraderSearches = true } },
-    { dir = "AdvancedTraderSearches", manifest = "AdvancedTraderSearches.addon",
+    { dir = "AdvancedTraderSearches", manifest = "AdvancedTraderSearches.txt",
       globals = { AdvancedTraderSearches = true }, skip = {} },
     { dir = "LibHistoireStub", manifest = "LibHistoire.addon", globals = { LibHistoire = true }, skip = {} },
 }

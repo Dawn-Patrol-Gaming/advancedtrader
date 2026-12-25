@@ -107,6 +107,25 @@ local function Link(key)
     return string.format("|H1:item:%s:%s:%s:0:0:0:%s:%s:%s:%s:%s:%s:0:0:0:0:0:0:0:0:%s|h|h", unpack(f))
 end
 
+-- Averages, lowest and highest, for items only ESO-Hub knows: they have to be ESO-Hub's own.
+local spreadCount = 0
+local function CompareSpread(what, spread, average, low, high, count)
+    if not average or average == 0 then return Compare(what, spread and spread.average, nil) end
+    spread = spread or {}
+    Compare(what .. " average", spread.average, average)
+    Compare(what .. " lowest", spread.lowest, math.min(low or average, average))
+    Compare(what .. " highest", spread.highest, math.max(high or average, average))
+    Compare(what .. " count", spread.count, count or 0)
+end
+local function CompareSpreads(key, v)
+    local details = AdvancedTrader.GetPriceDetails(Link(key))
+    if not details or details.guild or #details.sources ~= 1 then return end
+    spreadCount = spreadCount + 1
+    local sold, asked = AdvancedTrader.GetSpreads(Link(key))
+    CompareSpread("ESO-Hub sales " .. key, sold, v.sla, v.sll, v.slm, v.sltl)
+    CompareSpread("ESO-Hub listings " .. key, asked, v.a, v.l, v.m, v.tl)
+end
+
 local hubCount = 0
 for key, text in pairs(hub) do
     local v = {}
@@ -118,6 +137,7 @@ for key, text in pairs(hub) do
     Compare("ESO-Hub high " .. key, source.high, high)
     Compare("ESO-Hub sale " .. key, source.sale, not low and v.sla or nil)
     Compare("ESO-Hub asking " .. key, source.asking, not low and not v.sla and v.a or nil)
+    CompareSpreads(key, v)
     hubCount = hubCount + 1
 end
 
@@ -152,7 +172,7 @@ for key, e in pairs(saved) do
         Compare("TTC has no price " .. key, source.low or source.sale or source.asking, nil)
     end
 end
-print(string.format("ESO-Hub: %d items compared", hubCount))
+print(string.format("ESO-Hub: %d items compared, %d of them with averages, lowest and highest", hubCount, spreadCount))
 print(string.format("TTC: %d saved items; %d priced and compared, %d rightly without a price, %d only TTC knows",
     savedCount, with, without, notListed))
 print(failures == 0 and "All the same" or failures .. " DIFFERENCES")

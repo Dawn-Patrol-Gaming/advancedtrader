@@ -25,6 +25,7 @@ AdvancedTrader = {
         storeImported = {},       -- AwesomeGuildStore's searches that were taken over already
         storeSettingsImported = false,
         showTooltipPrice = true,  -- price line on item tooltips
+        showTooltipSpreads = true, -- averages, lowest and highest over all sources
         showTooltipSources = true, -- and a line for what each source says
         hideOtherTooltips = false, -- turn off the blocks TTC and ESO-Hub add to tooltips themselves
         otherTooltipsTurnedOff = {}, -- which of their settings that changed, to turn them on again

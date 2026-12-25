@@ -600,6 +600,115 @@ Game.Click(page.craftBag)
 Check("bank: the bag chosen last is remembered", AT.sv.storeSellBag, "craftBag")
 AT.sv.storeSellBag = "bank"
 
+-- Several listings from one stack ------------------------------------------------------------------------
+Game.bags = {
+    [BAG_BACKPACK] = { [0] = { link = Game.Link(1), count = 50 }, [1] = { link = Game.Link(5), count = 1 } },
+    [BAG_BANK] = { [0] = { link = Game.Link(1), count = 5 } }, [BAG_SUBSCRIBER_BANK] = {},
+    [BAG_VIRTUAL] = { [2] = { link = Game.Link(2), count = 900 } },
+}
+Game.stores, Game.listings = { [11] = {}, [22] = {} }, { [11] = {}, [22] = {} }
+Game.OnTalk()
+Game.OpenStore()
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+local function Times() return form.times.edit:GetText() .. " of " .. form.timesCaption:GetText() end
+-- Answers what's asked until nothing is under way anymore.
+local function AnswerAll(result)
+    for _ = 1, 60 do
+        Game.Wait(4)
+        if Game.IsWaiting() then Answer(result) elseif Store.CountRequests("post") == 0 then return end
+    end
+end
+local function Listed(guildId)
+    local texts = {}
+    for i, entry in ipairs(Game.listings[guildId]) do texts[i] = entry.count .. " for " .. entry.price end
+    return table.concat(texts, ", ")
+end
+Game.Click(page.backpack)
+PickRow("Dreugh Wax")
+Game.Type(form.unitPrice, "1000")
+Game.Type(form.quantity, "50")
+Check("several: the whole stack is one listing", Times() .. " " .. tostring(form.timesSlider.enabled), "1 of Listings false")
+form.timesSlider:SetValue(2)
+Check("  the wheel doesn't move its slider", form.timesSlider:GetValue(), 1)
+Game.Type(form.quantity, "12")
+Check("  12 at a time, up to four", Times() .. " " .. form.list.label:GetText(), "1 of Listings of 12, up to 4 List it")
+Game.Type(form.times, "9")
+Game.Type(form.quantity, "12")
+Check("  not more than that", Times(), "4 of Listings of 12, up to 4")
+Check("  what it all brings", form.profit:GetText(), "You get 44,160 (4 x 11,040)")
+Check("  the total is that of one", form.totalCaption:GetText() .. " " .. form.total.edit:GetText(), "Total of each listing 12000")
+Check("  the fees of all", form.fees:GetText():gsub("\n", ", "), "Listing fee 480, Store's cut 3,360")
+Game.Type(form.quantity, "25")
+Check("  a larger quantity, fewer listings", Times(), "2 of Listings of 25, up to 2")
+Game.Type(form.quantity, "12")
+form.timesSlider:SetValue(3)
+Check("  the slider", Times() .. " " .. form.list.label:GetText(), "3 of Listings of 12, up to 4 List it 3 times")
+Check("  E lists them all", Game.Press("UI_SHORTCUT_PRIMARY") and Store.CountRequests("post"), 3)
+Check("  the row says how many are to come", page.items.rows[1].item.name .. page.items.rows[1].note:GetText(), "Dreugh WaxBeing listed, 3 to go...")
+AnswerAll()
+Check("  each its own listing", Listed(22) .. Listed(11), "12 for 12000, 12 for 12000, 12 for 12000")
+Check("  the rest stays", Game.bags[BAG_BACKPACK][0].count, 14)
+Check("  one quantity is remembered", AT.sv.lastQuantities["NA Megaserver"]["1"], 12)
+PickRow("Dreugh Wax")
+Check("  the next time starts with one", Times(), "1 of Listings")
+Game.Type(form.quantity, "7")
+Game.Type(form.times, "2")
+Game.Click(form.list)
+AnswerAll()
+Check("several: until the stack is used up", tostring(Game.bags[BAG_BACKPACK][0]), "nil")
+
+local guildId = Store.guildId
+for i = 1, 22 do table.insert(Game.listings[guildId], { id = i, link = Game.Link(3), count = 1, price = 5, time = 9000 }) end
+Game.Click(page.craftBag)
+PickRow("Rosin")
+Game.Type(form.quantity, "100")
+Check("several: no more than there are listings left", Times(), "1 of Listings of 100, up to 3")
+Game.Type(form.times, "3")
+Game.Click(form.list)
+AnswerAll()
+Check("  from the craft bag", #Game.listings[guildId] .. " " .. Game.bags[BAG_VIRTUAL][2].count, "30 600")
+Game.listings[guildId] = {}
+
+PickRow("Rosin")
+Game.Type(form.quantity, "200")
+Game.Type(form.times, "3")
+Game.Click(form.list)
+Game.Wait(1)
+Answer()
+Game.Wait(1)
+Answer(TRADING_HOUSE_RESULT_LISTING_LIMIT)
+Check("several: refused by the store, it says so once", LastChat():find("(1 more not listed)", 1, true) ~= nil)
+AnswerAll()
+Check("  and the rest isn't tried", #Game.listings[guildId] .. " " .. Store.CountRequests("post"), "1 0")
+PickRow("Rosin")
+Check("  the item can be listed again", Store.Sell.CanList())
+Game.listings[guildId] = {}
+
+Game.Click(page.bank)
+local inBackpack = #Store.GetSellItems(BAG_BACKPACK) -- with the Rosin that was refused
+PickRow("Dreugh Wax")
+Game.Type(form.quantity, "1")
+form.timesSlider:SetValue(5)
+Game.Click(form.list)
+AnswerAll()
+Check("several: from the bank", #Game.listings[guildId] .. " " .. tostring(Game.bags[BAG_BANK][0]), "5 nil")
+Check("  nothing stays behind in the backpack", #Store.GetSellItems(BAG_BACKPACK), inBackpack)
+Check("  the store is open", Store.IsAtStore() and Store.IsPageShown("sell"))
+
+Game.bags[BAG_BANK][0] = { link = Game.Link(1), count = 5 }
+Game.Click(page.bank)
+PickRow("Dreugh Wax")
+Game.Type(form.quantity, "1")
+Game.Type(form.times, "5")
+Game.Click(form.list)
+Game.Wait(4)
+Answer()
+ESO_STORE_SYSTEM.keyboardRootScene:Hide()
+Game.Wait(2)
+Check("several: closed on the way, the rest stays in the bank", Store.CountRequests("post") .. " " .. (Game.bags[BAG_BANK][0].count >= 3 and "there" or "gone"), "0 there")
+AT.sv.storeSellBag = "bank"
+
 -- At a trader --------------------------------------------------------------------------------------------
 Game.isKiosk, Game.chatter = true, { CHATTER_START_TRADINGHOUSE }
 AT.sv.storeSkipTraderDialog = true

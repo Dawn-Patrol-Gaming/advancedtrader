@@ -5,16 +5,17 @@ window, with prices from **Tamriel Trade Centre** and **ESO-Hub**:
 
 - **Guild store window** (`store/`) with pages for buying, selling and your listings: filters for price,
   price each, level, quality, category, deal and what you don't know yet; saved and recent searches;
-  your last price and quantity for every item. At a banker it also lists straight from your bank. A click
-  shows furniture, furnishing plans and other items in the game's preview, and the window stays as it was.
-  It is used while AwesomeGuildStore is off.
+  your last price and quantity for every item; several listings from one stack, say ten of 20. At a banker
+  it also lists straight from your bank. A click shows furniture, furnishing plans and other items in the
+  game's preview, and the window stays as it was. It is used while AwesomeGuildStore is off.
 - **Deal rating** on guild trader search results: margin (or profit) against AdvancedTrader's price,
   coloured from red (overpriced) to gold (buy it!).
 - **AwesomeGuildStore** deal range filter and "Deal Percent" sort order.
 - **Listing price** in AwesomeGuildStore's sell tab: starts at the price you last asked, or at
   AdvancedTrader's price for items you haven't listed before. A button sets that price at any time.
-- **Tooltips** show the price, the value of the stack, and what each source says. One setting turns off
-  the price blocks TTC and ESO-Hub add themselves.
+- **Tooltips** show the price, the value of the stack, the average, lowest and highest of all sales and of
+  all asking prices, and what each source says. One setting turns off the price blocks TTC and ESO-Hub add
+  themselves.
 - **Value column** of the inventory, bank, craft bag and deconstruction lists: the lowest,
   average or highest guild trader price for the whole stack. Bound items keep what a merchant pays.
 - `/atprice <item link>` shows the price and what went into it.
@@ -83,6 +84,7 @@ AwesomeGuildStore (which requires LibHistoire) keep loading. See the comment at 
 - `luajit scripts/test_inventory.lua` checks the Value column and turning off other tooltips.
 - `luajit scripts/test_store.lua` runs the store window in a made-up game (`scripts/fakegame.lua`), and
   `luajit scripts/draw_store.lua <folder>` draws its pages as HTML to look at the layout.
+- `luajit scripts/test_main.lua` checks that settings are kept per account and server.
 - `luajit scripts/test_items.lua` checks how the client's questions about items are answered.
 - `luajit scripts/test_market.lua` compares the client's price file with the sites' real files; see the
   top of the file.

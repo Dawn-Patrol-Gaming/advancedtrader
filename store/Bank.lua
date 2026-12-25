@@ -103,7 +103,7 @@ function Store.WithdrawFromBank(offer, OnDone)
         kind = "post",
         Start = function(request)
             local problem = not Store.IsBankAvailable() and "the bank is only open at a banker"
-                or not Store.IsOfferThere(offer) and "the item isn't there anymore"
+                or Store.GetOfferProblem(offer)
                 or not FindFirstEmptySlotInBag(BAG_BACKPACK) and "your backpack is full"
             if problem then
                 Store.FailRequest(request, problem)

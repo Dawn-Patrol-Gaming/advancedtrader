@@ -14,7 +14,7 @@ uses
 type
   TPriceLine = record
     Key: string;
-    Value: string; // EncodeResult, then the sources one after the other, each as TSourcePrice.Encode gives it
+    Value: string; // EncodeResult, then the sources one after the other, each as TSourcePrice.Encode gives it, then EncodeSpreads
   end;
 
   TMarket = record
@@ -37,6 +37,11 @@ type
 // The sites are not weighted by their number of sales, because ESO-Hub's would drown out TTC's.
 // NOTE: Price.lua has the same order for items that are not in the file.
 function EncodeResult(const ATtc, AEsoHub: TSourcePrice; const AGuild: TGuildPrice): string;
+
+// For the tooltip: average, lowest and highest of all sales and of all asking prices, e.g. |s171-39-900c123|l1200-39-15000c231. Every source counts the
+// same for the average, as in EncodeResult; the guilds have sales only. Older versions of the addon ignore this part.
+// NOTE: Price.lua blends in the same way for items that are not in the file.
+function EncodeSpreads(const ATtc, AEsoHub: TSourcePrice; const AGuild: TGuildPrice): string;
 
 // AEsoHub and ATtc may be nil.
 // ASoldKeys: the items on the Sales page; the game is asked for their names first, in this order.
@@ -128,6 +133,34 @@ begin
     Result := Result + 's' + IntToStr(Sales)
   else
     Result := Result + 'l' + IntToStr(Listings);
+end;
+
+function BlendSpreads(const ASpreads: array of TPriceSpread): TPriceSpread;
+var
+  Spread: TPriceSpread;
+  Found: Integer;
+begin
+  Result := Default(TPriceSpread);
+  Found := 0;
+  for Spread in ASpreads do
+    if Spread.Average > 0 then
+    begin
+      if (Found = 0) or (Spread.Low < Result.Low) then
+        Result.Low := Spread.Low;
+      if Spread.High > Result.High then
+        Result.High := Spread.High;
+      Result.Average := Result.Average + Spread.Average;
+      Inc(Result.Count, Spread.Count);
+      Inc(Found);
+    end; // if Spread.Average > 0 then
+  if Found > 0 then
+    Result.Average := Result.Average / Found;
+end;
+
+function EncodeSpreads(const ATtc, AEsoHub: TSourcePrice; const AGuild: TGuildPrice): string;
+begin
+  Result := BlendSpreads([ATtc.Sold, AEsoHub.Sold, TPriceSpread.Build(AGuild.Price, AGuild.Low, AGuild.High, AGuild.Sales)]).Encode('s') +
+    BlendSpreads([ATtc.Asked, AEsoHub.Asked]).Encode('l');
 end;
 
 // What TTC tells writs apart by: WritQuestion, the game's trait type (0 for none) and the vouchers. GetKeys in Price.lua builds the same.
@@ -246,7 +279,8 @@ begin
     for Writ in AWrits do
     begin
       Line.Key := Writ.Key;
-      Line.Value := EncodeResult(Writ.Value, Default(TSourcePrice), Default(TGuildPrice)) + Writ.Value.Encode('T');
+      Line.Value := EncodeResult(Writ.Value, Default(TSourcePrice), Default(TGuildPrice)) + Writ.Value.Encode('T') +
+        EncodeSpreads(Writ.Value, Default(TSourcePrice), Default(TGuildPrice));
       Lines.Add(Line);
     end; // for Writ in AWrits do
     SortLines(Lines);
@@ -311,7 +345,7 @@ begin
       else
         GuildPrice := Default(TGuildPrice);
       Line.Value := EncodeResult(TtcPrice, HubPrice, GuildPrice) + TtcPrice.Encode('T') + HubPrice.Encode('H') +
-        TSourcePrice.Build(0, 0, GuildPrice.Price, GuildPrice.Sales, 0, 0).Encode('G');
+        TSourcePrice.Build(0, 0, GuildPrice.Price, GuildPrice.Sales, 0, 0).Encode('G') + EncodeSpreads(TtcPrice, HubPrice, GuildPrice);
       if Line.Value <> '' then
         Lines.Add(Line);
     end; // for Key in Keys do
