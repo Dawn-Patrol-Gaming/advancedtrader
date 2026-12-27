@@ -20,6 +20,7 @@ Widgets.HEX_COLORS = {
     accent = "6EB5FF",
     gold = "EDC959",
     warning = "F58C40",
+    remove = "F04438",
     button = "21252B",
     buttonOver = "303845",
     buttonOn = "1F456B",
@@ -46,6 +47,16 @@ function Widgets.FindParts(control, ...)
     end
 end
 
+-- A line of 1 can be less than a pixel on the screen, and then it's missing wherever the game rounds it down. This
+-- is 1, or as much more as it takes for a whole pixel.
+function Widgets.GetLineSize()
+    return math.max(1, 1.01 / GetUIGlobalScale())
+end
+
+function Widgets.SetUpBorder(backdrop)
+    backdrop:SetEdgeTexture("", 1, 1, Widgets.GetLineSize())
+end
+
 -- text: a string, or a function returning one or nil.
 function Widgets.AddTooltip(control, text, side)
     ZO_PostHookHandler(control, "OnMouseEnter", function()
@@ -60,6 +71,7 @@ end
 -- button.label and button.icon are its text and picture, if it has them. button.SetOn(on) keeps it highlighted.
 function Widgets.SetUpButton(button, OnClick)
     Widgets.FindParts(button, "Background", "Label", "Icon")
+    Widgets.SetUpBorder(button.background)
     local isOn, isEnabled, isOver = false, true, false
     local function Update()
         local color = isOn and COLORS.buttonOn or isOver and isEnabled and COLORS.buttonOver or COLORS.button
@@ -99,6 +111,7 @@ end
 -- be set, for when typing is over.
 function Widgets.SetUpField(field, OnChange, OnEnter)
     Widgets.FindParts(field, "Background", "Edit")
+    Widgets.SetUpBorder(field.background)
     local edit, isSetting = field.edit, false
     edit:SetHandler("OnTextChanged", function()
         if not isSetting then OnChange(edit:GetText()) end
@@ -380,14 +393,22 @@ function Widgets.SetUpHeader(header, columns, OnSort)
     end
 end
 
--- Shows an item in a control with an Icon, Stack, Name and Note.
-function Widgets.FillItemCell(row, item, note)
+-- Shows an item in a control with an Icon, Name and Note. The size of the stack comes after the name, because
+-- numbers on the icons are hard to read. width: the room for both, where it can be too little. Then it's left to
+-- the Qty column.
+function Widgets.FillItemCell(row, item, note, width)
     row.icon:SetTexture(item.icon)
-    row.stack:SetText(item.stackCount > 1 and tostring(item.stackCount) or "")
-    row.name:SetText(item.name)
+    local text = item.name
+    if item.stackCount > 1 then
+        local count = "x" .. ZO_CommaDelimitNumber(item.stackCount)
+        if not width or GetStringWidthScaled(AdvancedTraderFontBold, text .. " " .. count, 1, SPACE_INTERFACE) <= width then
+            text = string.format("%s |c%s%s|r", text, Widgets.HEX_COLORS.text, count)
+        end
+    end
+    row.name:SetText(text)
     row.name:SetColor(GetInterfaceColor(INTERFACE_COLOR_TYPE_ITEM_QUALITY_COLORS, item.quality))
     row.note:SetText(note or "")
-    row.name:SetHeight((not note or note == "") and 40 or 20) -- in the middle when there's nothing below it
+    row.name:SetHeight((not note or note == "") and 46 or 23) -- in the middle when there's nothing below it
 end
 
 -- The item's tooltip next to its row, on the side of the window with more room: the left one, unless the window
@@ -458,7 +479,7 @@ function Widgets.FormatUnitPrice(price)
 end
 
 function Widgets.FormatDeal(item)
-    if not item.margin then return "", COLORS.dim end
+    if not item.margin then return AT.sv.showProfit and "0" or "0%", COLORS.dim end
     local color = AT.GetDealColor(item.deal)
     local text
     if AT.sv.showProfit then

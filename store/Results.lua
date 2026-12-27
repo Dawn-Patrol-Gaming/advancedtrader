@@ -158,8 +158,9 @@ local GetSortValue = {
     time = function(item) return item.expiresAt end,
     price = function(item) return item.price end,
     unitPrice = function(item) return item.unitPrice end,
-    -- Ascending here means the best deal first, as you'd expect from a first click. No price comes last.
-    deal = function(item) return item.margin and -item.margin or math.huge end,
+    stackCount = function(item) return item.stackCount end,
+    -- Ascending here means the best deal first, as you'd expect from a first click. No price known counts as 0%.
+    deal = function(item) return -(item.margin or 0) end,
 }
 
 local function MakeComparison(search)
@@ -168,7 +169,7 @@ local function MakeComparison(search)
     return function(a, b)
         local valueA, valueB = GetValue(a), GetValue(b)
         if valueA ~= valueB then
-            if descending and valueA ~= math.huge and valueB ~= math.huge then return valueA > valueB end
+            if descending then return valueA > valueB end
             return valueA < valueB
         end
         if a.price ~= b.price then return a.price < b.price end

@@ -113,12 +113,17 @@ end
 function Store.GetOfferProblem(offer)
     -- One of several from the same stack, and an earlier one failed: that was said already.
     if offer.batch.hasFailed then return Store.DROPPED end
+    -- Before it's taken out of the bank for nothing.
+    local count, max = Store.GetListingCounts(offer.guildId)
+    if count and count >= max then return string.format("all %d of your listings there are taken", max) end
     local isThere = GetItemLink(offer.bagId, offer.slotIndex, LINK_STYLE_DEFAULT) == offer.link
         and (GetSlotStackSize(offer.bagId, offer.slotIndex)) >= offer.quantity
     return not isThere and "the item isn't there anymore" or nil
 end
 
 -- Listing -------------------------------------------------------------------------------------------
+
+local listings = {} -- your own: [guildId] = { items, count, max, total }
 
 function Store.StopMoving()
     EVENT_MANAGER:UnregisterForEvent(EVENT_NAME, EVENT_INVENTORY_SINGLE_SLOT_UPDATE)
@@ -180,7 +185,12 @@ local function QueuePost(guildId, offer, OnDone)
         Done = function(_, success, errorText)
             if success then
                 -- The game forgets your listings when the store is left for the bank.
-                if HasTradingHouseListings() then Store.RefreshListings(guildId) else Store.FetchListings(guildId) end
+                if HasTradingHouseListings() then
+                    Store.RefreshListings(guildId)
+                else
+                    if listings[guildId] then listings[guildId].count = listings[guildId].count + 1 end
+                    Store.FetchListings(guildId)
+                end
             end
             OnDone(success, errorText, offer)
         end,
@@ -191,7 +201,7 @@ end
 local function WithdrawAndPost(guildId, offer, OnDone)
     local function Done(success, errorText)
         if not success and offer.isWithdrawn then
-            errorText = (errorText == Store.DROPPED and "the store was closed" or errorText) .. ". It's in your backpack now"
+            errorText = (errorText == Store.DROPPED and "the store was closed" or errorText:gsub("%.$", "")) .. ". It's in your backpack now"
         end
         OnDone(success, errorText, offer)
     end
@@ -225,15 +235,13 @@ function Store.ListItem(guildId, item, quantity, unitPrice, times, OnDone)
     for _ = 1, times do
         -- Each its own: on the way through the backpack it's in another slot than the rest of the stack.
         List(guildId, {
-            bagId = item.bagId, slotIndex = item.slotIndex, link = item.link, quantity = quantity,
+            guildId = guildId, bagId = item.bagId, slotIndex = item.slotIndex, link = item.link, quantity = quantity,
             price = Store.GetTotal(item.link, quantity, unitPrice), batch = batch,
         }, Done)
     end
 end
 
 -- Your listings ------------------------------------------------------------------------------------
-
-local listings = {} -- [guildId] = { items, count, max, total }
 
 local function ReadListings(guildId)
     local count, max = GetTradingHouseListingCounts()
@@ -260,12 +268,27 @@ function Store.GetListings(guildId)
     return listings[guildId]
 end
 
--- How many you have up and how many you may have; nil while another guild's store is selected.
-function Store.GetListingCounts(guildId)
-    if not guildId or guildId ~= GetSelectedTradingHouseGuildId() then return nil end
+-- The game knows them only for the guild whose store is selected, and not just after the store has opened again.
+local function GetCurrentCounts(guildId)
+    if guildId ~= GetSelectedTradingHouseGuildId() then return nil end
     local count, max = GetTradingHouseListingCounts()
-    if not max or max == 0 then return nil end -- not known yet, just after the store has opened again
+    if not max or max == 0 then return nil end
     return count, max
+end
+
+function Store.AreCountsCurrent(guildId)
+    return GetCurrentCounts(guildId) ~= nil
+end
+
+-- How many you have up and how many you may have: from the game, or else as they were the last time. nil when they
+-- were never read.
+function Store.GetListingCounts(guildId)
+    if not guildId then return nil end
+    local count, max = GetCurrentCounts(guildId)
+    if count then return count, max end
+    local list = listings[guildId]
+    if list and list.max and list.max > 0 then return list.count, list.max end
+    return nil
 end
 
 -- The game keeps the listings of the selected guild up to date itself once it has them.

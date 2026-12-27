@@ -45,35 +45,35 @@ local function Range(low, high)
     return low == high and low or low .. " to " .. high
 end
 
-local function AddSpread(lines, name, spread, one, many)
+local function AddSpread(texts, name, spread, one, many)
     if not spread then return end
     local count = ""
     if spread.count > 0 then
         count = string.format(" (%s %s)", ZO_CommaDelimitNumber(spread.count), spread.count == 1 and one or many)
     end
-    lines[#lines + 1] = Line(TEXT_COLOR, name .. " average", AT.FormatGold(spread.average) .. count)
+    texts[#texts + 1] = { name = name .. " average", text = AT.FormatGold(spread.average) .. count }
     if AT.FormatGold(spread.lowest) ~= AT.FormatGold(spread.highest) then
-        lines[#lines + 1] = Line(TEXT_COLOR, name .. " range", Range(spread.lowest, spread.highest))
+        texts[#texts + 1] = { name = name .. " range", text = Range(spread.lowest, spread.highest) }
     end
 end
 
-local function SpreadText(itemLink)
-    local lines = {}
+-- What all sources say together, as a list of { name, text }: "Sales average", "698 (1,646 sales)". Like
+-- AT.GetSourceTexts, this is also for the store window's Sell page.
+function AT.GetSpreadTexts(itemLink)
+    local texts = {}
     if select(3, AT.GetReferencePrice(itemLink)) == "suggested" then
-        lines[1] = Line(TEXT_COLOR, "Suggested",
-            Range(AT.GetPriceOfType(itemLink, "lowest"), AT.GetPriceOfType(itemLink, "highest")))
+        texts[1] = { name = "Suggested",
+            text = Range(AT.GetPriceOfType(itemLink, "lowest"), AT.GetPriceOfType(itemLink, "highest")) }
     end
     local sold, asked = AT.GetSpreads(itemLink)
-    AddSpread(lines, "Sales", sold, "sale", "sales")
-    AddSpread(lines, "Asking", asked, "listing", "listings")
-    return table.concat(lines, "\n")
+    AddSpread(texts, "Sales", sold, "sale", "sales")
+    AddSpread(texts, "Asking", asked, "listing", "listings")
+    return texts
 end
 
-local function SourceText(itemLink)
+local function JoinLines(texts)
     local lines = {}
-    for _, source in ipairs(AT.GetSourceTexts(itemLink)) do
-        lines[#lines + 1] = Line(TEXT_COLOR, source.name, source.text)
-    end
+    for i, entry in ipairs(texts) do lines[i] = Line(TEXT_COLOR, entry.name, entry.text) end
     return table.concat(lines, "\n")
 end
 
@@ -84,8 +84,8 @@ function AT.GetTooltipTexts(itemLink, stackCount)
     local price = PriceText(itemLink, stackCount)
     if not price then return nil end
     local blocks = {}
-    if AT.sv.showTooltipSpreads then blocks[#blocks + 1] = SpreadText(itemLink) end
-    if AT.sv.showTooltipSources then blocks[#blocks + 1] = SourceText(itemLink) end
+    if AT.sv.showTooltipSpreads then blocks[#blocks + 1] = JoinLines(AT.GetSpreadTexts(itemLink)) end
+    if AT.sv.showTooltipSources then blocks[#blocks + 1] = JoinLines(AT.GetSourceTexts(itemLink)) end
     return price, blocks
 end
 

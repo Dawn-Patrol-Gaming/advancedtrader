@@ -3,7 +3,7 @@
 <GuiXml>
     <Controls>
         <Control name="AdvancedTrader_Tab" inherits="AdvancedTrader_Button" virtual="true">
-            <Dimensions x="136" y="32"/>
+            <Dimensions x="150" y="32"/>
         </Control>
         <Texture name="AdvancedTrader_TabIcon" virtual="true">
             <Dimensions x="32" y="32"/>
@@ -70,9 +70,16 @@
                         <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="X"/>
                     </Controls>
                 </Control>
+                <Control name="$(parent)Collapse" inherits="AdvancedTrader_Button">
+                    <Dimensions x="32" y="32"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)Close" relativePoint="LEFT" offsetX="-6"/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="&gt;&gt;"/>
+                    </Controls>
+                </Control>
                 <Label name="$(parent)Gold" inherits="AdvancedTrader_BoldText" color="EDC959" horizontalAlignment="RIGHT">
                     <Dimensions x="240" y="32"/>
-                    <Anchor point="RIGHT" relativeTo="$(parent)Close" relativePoint="LEFT" offsetX="-16"/>
+                    <Anchor point="RIGHT" relativeTo="$(parent)Collapse" relativePoint="LEFT" offsetX="-16"/>
                 </Label>
 
                 <!-- A click beside the controls of a page ends at the page, up to the edges of the window. So only the bar
@@ -91,6 +98,20 @@
                     <HitInsets left="-12" right="12" bottom="12"/>
                     <Anchor point="TOPLEFT" offsetX="12" offsetY="60"/>
                     <Anchor point="BOTTOMRIGHT" offsetX="-12" offsetY="-12"/>
+                </Control>
+            </Controls>
+        </TopLevelControl>
+
+        <!-- In place of the window while that's out of the way of a preview. It covers the button that did it, so
+             another click there brings the window back. -->
+        <TopLevelControl name="AdvancedTrader_StoreHandle" hidden="true" virtual="true">
+            <Dimensions x="200" y="32"/>
+            <Controls>
+                <Control name="$(parent)Expand" inherits="AdvancedTrader_Button">
+                    <AnchorFill/>
+                    <Controls>
+                        <Label name="$(parent)Label" inherits="AdvancedTrader_ButtonText" text="&lt;&lt;  Back to the store"/>
+                    </Controls>
                 </Control>
             </Controls>
         </TopLevelControl>

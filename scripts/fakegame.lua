@@ -618,6 +618,8 @@ function Control:SetHorizontalAlignment(alignment) self.alignment = alignment en
 function Control:SetTexture(texture) assert(texture, "SetTexture(nil)") self.texture = texture end
 function Control:SetCenterColor(...) self.center = { ... } end
 function Control:SetEdgeColor(...) self.edge = { ... } end
+function Control:SetEdgeTexture(_, _, _, size) self.edgeSize = size end
+function GetUIGlobalScale() return Game.uiScale or 0.82 end
 function Control:HasFocus() return self.focused == true end
 function Control:TakeFocus() self.focused = true end
 function Control:LoseFocus()
@@ -815,6 +817,7 @@ local function Apply(control, node)
             control.hitInsets = { Number(attributes.left), Number(attributes.top), Number(attributes.right), Number(attributes.bottom) }
         elseif part.tag == "Edge" then
             assert(node.tag == "Backdrop", part.line .. ": only for a Backdrop")
+            control.edgeSize = Number(attributes.edgeSize)
         elseif part.tag == "Controls" then
             for _, child in ipairs(part.children) do MakeControl(child, control) end
         else
@@ -863,6 +866,7 @@ function Game.LoadXml(path)
         for _, part in ipairs(root.children) do
             if part.tag == "Font" then
                 Game.fonts[part.attributes.name] = part.attributes.font
+                _G[part.attributes.name] = { font = part.attributes.font }
             else
                 assert(part.tag == "Controls", part.line .. ": unknown part " .. part.tag)
                 for _, node in ipairs(part.children) do
@@ -940,6 +944,13 @@ function ZO_ScrollList_Commit(list)
     end
 end
 function ZO_ScrollList_ResetToTop() end
+
+SPACE_INTERFACE = 1
+-- About as wide as the bold font of the store window.
+function GetStringWidthScaled(font, text, scale)
+    assert(font and not text:find("|", 1, true), "measured without a font or with its color")
+    return #text * 8 * scale
+end
 
 function InitializeTooltip(tooltip, owner, point, x, _, ownerPoint)
     tooltip.shown, tooltip.anchor = true, { owner, point, x, ownerPoint }
@@ -1177,6 +1188,18 @@ function Game.Login(saved, options)
     local AT = AdvancedTrader
     AT.GetReferencePrice = function(link) local item = Game.Item(link) return item.price, 100, "suggested" end
     AT.DescribePrice = function() return "suggested price, 100 sales" end
+    -- As many lines as there can be.
+    AT.GetSpreadTexts = function(link)
+        if not Game.Item(link).price then return {} end
+        return { { name = "Suggested", text = "3,500 to 4,500" }, { name = "Sales average", text = "3,900 (12,646 sales)" },
+            { name = "Sales range", text = "1,250 to 11,500" }, { name = "Asking average", text = "5,105 (1,231 listings)" },
+            { name = "Asking range", text = "2,400 to 115,000" } }
+    end
+    AT.GetSourceTexts = function(link)
+        if not Game.Item(link).price then return {} end
+        return { { name = "TTC", text = "3,640 to 4,500" }, { name = "ESO-Hub", text = "3,500 to 4,250" },
+            { name = "Your guilds", text = "3,690 (43 sold)" } }
+    end
     AT.RoundPrice = function(price) return math.floor(price * 100 + 0.5) / 100 end
     AT.FormatGold = function(value) return ZO_CommaDelimitNumber(zo_round(value)) end
     dofile("Deal.lua")

@@ -153,6 +153,71 @@ Check("price each: a master writ counts per voucher", Names(), "Axe of Testing 4
 Store.Browse.SetSearch({ category = "AllItems", dealMin = AT.DEAL_GREAT, sort = "price" })
 Check("deal: great and better", Names(), "Crafting Motif 12: Axes 2000, Dreugh Wax 5000, Sealed Woodworking Writ 6000")
 
+-- Nothing to compare with counts as 0%.
+Offer(11, 9, 1, 25, 350000)
+Open()
+Answer()
+local function WithOdd(search)
+    search.category = "AllItems"
+    Search(search)
+    return Names():find("Odd Thing", 1, true) ~= nil
+end
+Check("no price: shown without a deal filter", WithOdd({ sort = "price" }))
+Check("  and when overpriced items are left out", WithOdd({ dealMin = AT.DEAL_OKAY, sort = "price" }))
+Check("  those are", Names():find("Rosin", 1, true) == nil)
+Check("  not among good deals", WithOdd({ dealMin = AT.DEAL_REASONABLE, sort = "price" }), false)
+Check("  nor overpriced ones", WithOdd({ dealMax = AT.DEAL_OVERPRICED, sort = "price" }), false)
+for _, descending in ipairs({ false, true }) do
+    WithOdd({ sort = "deal", descending = descending })
+    local isRight, last = true, nil
+    for _, item in ipairs(Store.GetResults(11, Store.GetLastSearch()).items) do
+        local margin = item.margin or 0
+        if last and (descending and margin < last or not descending and margin > last) then isRight = false end
+        last = margin
+    end
+    Check("  sorted as 0%, " .. (descending and "worst" or "best") .. " first", isRight)
+end
+for _, row in ipairs(AdvancedTraderStorePageBrowse.results.rows) do
+    if not row.hidden and row.item and (row.item.name == "Odd Thing" or row.item.name == "Rosin") then
+        local isOdd = row.item.name == "Odd Thing"
+        InformationTooltip.text = nil
+        row.handlers.OnMouseEnter(row)
+        Check("  hovering " .. row.item.name, tostring(InformationTooltip.text), isOdd and "No price data" or "nil")
+        if isOdd then Check("  it says 0%", row.deal:GetText(), "0%") end
+        row.handlers.OnMouseExit(row)
+    end
+end
+table.remove(Game.stores[11])
+
+-- By quantity, which the server can't sort by.
+for _, descending in ipairs({ false, true }) do
+    Search({ category = "AllItems", sort = "stackCount", descending = descending })
+    local isRight, last, seen = true, nil, 0
+    for _, row in ipairs(AdvancedTraderStorePageBrowse.results.rows) do
+        if not row.hidden and row.item then
+            local count = row.item.stackCount
+            if last and (descending and count > last or not descending and count < last) then isRight = false end
+            if row.stackCount:GetText() ~= ZO_CommaDelimitNumber(count) or row.unitPrice:GetText() == "" then isRight = false end
+            last, seen = count, seen + 1
+        end
+    end
+    Check("quantity: sorted, and shown with the price each, " .. (descending and "largest" or "smallest") .. " first", isRight and seen > 2)
+end
+do
+    local groups, isRoom = AdvancedTraderStorePageBrowse.groups, true
+    for _, button in ipairs(groups) do
+        if button:GetWidth() < GetStringWidthScaled(AdvancedTraderFontCount, button.group.name, 1) + 16 then isRoom = false end
+    end
+    Check("categories: every name fits its button", isRoom)
+    Check("  they end where the page does", math.abs(select(3, groups[#groups]:GetRect())
+        - select(3, AdvancedTraderStorePageBrowse:GetRect())) < 1)
+end
+do
+    local beside = tonumber(io.open("store/Browse.lua"):read("*a"):match("WIDTH_BESIDE_NAMES = (%d+)"))
+    local left = Store.pageWidth - AdvancedTraderStorePageBrowse.results.rows[1].name:GetWidth()
+    Check("room for names: as in Browse.xml, which leaves " .. left, beside >= left and beside <= left + 20)
+end
+
 -- More pages -------------------------------------------------------------------------------------------
 Game.pageSize = 2
 Open()
@@ -404,6 +469,12 @@ Check("  and its total", Store.GetTotal(bag[4].link, 1, 1000), 12000)
 
 local page = AdvancedTraderStorePageSell
 local form = page.panel.form
+local function AnswerAll(result)
+    for _ = 1, 60 do
+        Game.Wait(4)
+        if Game.IsWaiting() then Answer(result) elseif Store.CountRequests("post") == 0 then return end
+    end
+end
 local function PickRow(name)
     for _, row in ipairs(page.items.rows) do
         if not row.hidden and row.item.name == name then Game.Click(row) return true end
@@ -491,6 +562,34 @@ Check("listings: what others ask", Store.IsPageShown("browse") and Store.GetLast
 if Game.IsWaiting() then Answer() end
 Game.CloseStore()
 
+-- A count is never what's cut off.
+do
+    local shown = {}
+    local function Part(name) return { SetTexture = function() end, SetColor = function() end, SetHeight = function() end,
+        SetText = function(_, text) shown[name] = text end } end
+    local row = { icon = Part("icon"), name = Part("name"), note = Part("note") }
+    local item = { name = "Blueprint: Alinor Bookshelf", stackCount = 1200, quality = 4 }
+    Store.Widgets.FillItemCell(row, item, "", 400)
+    Check("count: after a name that fits", shown.name, "Blueprint: Alinor Bookshelf |cE0DED1x1,200|r")
+    Store.Widgets.FillItemCell(row, item, "", 200)
+    Check("  not after one that's too long; there's the column", shown.name, "Blueprint: Alinor Bookshelf")
+    item.stackCount = 1
+    Store.Widgets.FillItemCell(row, item, "", 200)
+    Check("  none for a single one", shown.name, "Blueprint: Alinor Bookshelf")
+end
+
+-- The columns of a list are where their headings are.
+for page, list in pairs({ Browse = "results", Sell = "items", Listings = "items" }) do
+    local control = Store.window:GetNamedChild("Page" .. page)
+    local row = control[list].rows[1]
+    for _, column in ipairs({ "Deal", "Price", "UnitPrice", "Time", "Total", "StackCount" }) do
+        local cell, heading = row and row:GetNamedChild(column), control.header:GetNamedChild(column)
+        if cell and heading then
+            Check("columns: " .. page .. " " .. column, select(3, cell:GetRect()), (select(3, heading:GetRect())))
+        end
+    end
+end
+
 -- From the bank -------------------------------------------------------------------------------------------
 Game.bags = {
     [BAG_BACKPACK] = { [0] = { link = Game.Link(9), count = 3 } }, [BAG_VIRTUAL] = {},
@@ -500,7 +599,7 @@ Game.bags = {
 Game.stores, Game.listings = { [11] = {}, [22] = {} }, { [11] = {}, [22] = {} }
 Game.chatter = { CHATTER_START_BANK, CHATTER_START_TRADINGHOUSE }
 Check("bank: a new user starts with it", AT.defaults.storeSellBag, "bank")
-AT.sv.storeLastGuild, AT.sv.storeSellBag = 22, "bank"
+AT.sv.storeLastGuild, AT.sv.storeSellBag, AT.sv.storeBankerTab = 22, "bank", "sell"
 Game.log = {}
 Game.OnTalk()
 Game.OpenStore()
@@ -532,6 +631,44 @@ Check("  and counted", page.panel.counts:GetText(), "2 of 30 listings used")
 Check("  the game's bank window never showed", not Game.bankWindow)
 Check("  its function is its own again", rawget(PLAYER_INVENTORY, "GetBankInventoryType") == nil)
 Check("  nothing stays behind in the backpack", #Store.GetSellItems(BAG_BACKPACK), 1)
+
+-- Another guild, where all your listings are taken. Its store is only selected after the cooldown.
+local bankBefore = Game.bags[BAG_SUBSCRIBER_BANK][0].count
+for i = 1, 30 do Game.listings[11][i] = { id = 900 + i, link = Game.Link(1), count = 1, price = 10, time = 5000 } end
+local known = Store.GetListings(11)
+if known then known.max = nil end -- as if they were never read
+Game.cooldown = 3000
+Store.SelectGuild(11)
+PickRow("Rosin")
+Check("bank: not before your listings in the new guild are known", form.problem:GetText(), "Counting your listings here...")
+Game.Click(form.list)
+Game.Wait(4)
+Answer()
+Check("  all taken, so nothing leaves the bank", form.problem:GetText() .. " " .. Game.bags[BAG_SUBSCRIBER_BANK][0].count,
+    "All 30 of your listings here are taken " .. bankBefore)
+Store.SelectGuild(22)
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+Game.cooldown = 3000
+Store.SelectGuild(11)
+PickRow("Rosin")
+Check("  the second time it's known at once", form.problem:GetText(), "All 30 of your listings here are taken")
+table.remove(Game.listings[11])
+Game.Wait(4)
+Answer()
+Check("  and one that was sold meanwhile is noticed", Store.Sell.CanList() and page.panel.counts:GetText(), "29 of 30 listings used")
+Game.Type(form.quantity, "10")
+Game.Click(form.list)
+Store.ListItem(11, Store.GetSellItems(BAG_BANK, "Rosin")[1], 10, 5, 1,
+    function(success, errorText, listed) Store.OnListed(listed, success, errorText) end) -- as if clicked too early
+AnswerAll()
+Check("bank: the last free listing is used once, the other item stays there", #Game.listings[11] .. " "
+    .. bankBefore - Game.bags[BAG_SUBSCRIBER_BANK][0].count, "30 10")
+Check("  and it says why", table.concat(Game.chat, " "):find("all 30 of your listings there are taken", 1, true) ~= nil)
+Game.listings[11] = {}
+Store.SelectGuild(22)
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
 
 Game.isBankQuiet = true
 PickRow("Rosin")
@@ -629,12 +766,7 @@ Game.Wait(4)
 if Game.IsWaiting() then Answer() end
 local function Times() return form.times.edit:GetText() .. " of " .. form.timesCaption:GetText() end
 -- Answers what's asked until nothing is under way anymore.
-local function AnswerAll(result)
-    for _ = 1, 60 do
-        Game.Wait(4)
-        if Game.IsWaiting() then Answer(result) elseif Store.CountRequests("post") == 0 then return end
-    end
-end
+
 local function Listed(guildId)
     local texts = {}
     for i, entry in ipairs(Game.listings[guildId]) do texts[i] = entry.count .. " for " .. entry.price end
@@ -783,9 +915,11 @@ local function Rows()
 end
 local function RowNames()
     local names = {}
-    for i, row in ipairs(Rows()) do names[i] = row[2] end
+    for i, row in ipairs(Rows()) do names[i] = row[2]:gsub(" |c%x+x[%d,]+|r$", "") end
     return table.concat(names, ", ")
 end
+Check("count: after the name", Rows()[1][2], "Dreugh Wax |cE0DED1x" .. Rows()[1][3].item.stackCount .. "|r")
+Check("  not for a single one", Rows()[3][2], "Bow of Testing")
 local function Icon(rowName, i) return _G["AdvancedTraderStorePageSell" .. rowName .. "Choice" .. i] end
 Check("icons: everything at first", RowNames(),
     "Dreugh Wax, Crafting Motif 12: Axes, Bow of Testing, Axe of Testing, Recipe: Soup, Odd Thing")
@@ -807,6 +941,23 @@ Game.Click(page.craftBag)
 Check("icons: the craft bag starts with everything", RowNames() .. " " .. page.types.label:GetText(), "Rosin All")
 Game.Click(Icon("Categories", 9))
 Check("  and has its own categories", RowNames() .. " " .. page.types.label:GetText(), "Rosin Style Materials")
+
+-- What they're set to is remembered for each bag.
+Game.Click(page.backpack)
+Check("remembered: the other bag's category", RowNames(), "Bow of Testing, Axe of Testing")
+Game.Click(Icon("Categories", 5))
+Game.Click(Icon("Types", 3))
+Game.CloseStore()
+Game.OpenStore()
+Check("  the type, at the next opening", RowNames(), "Recipe: Soup")
+Check("  with the icons showing it", page.types.label:GetText():find("Consumables: ", 1, true), 1)
+Game.Click(page.craftBag)
+Check("  the craft bag's own", RowNames() .. " " .. page.types.label:GetText(), "Rosin Style Materials")
+AT.sv.storeSellFilters.backpack = { category = 9999, itemType = 9999 }
+Game.Click(page.backpack)
+Check("  one the game no longer has: everything", page.types.label:GetText(), "All")
+AT.sv.storeSellFilters = {}
+Game.Click(page.backpack)
 Game.CloseStore()
 
 AutoCategory = Game.MakeAutoCategory({
@@ -1055,8 +1206,10 @@ Store.window:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, 470, 40)
 Game.Click(Row("Browse", "Oak Chair"))
 Check("no room: the window is hidden", Store.window:IsHidden())
 Check("  the whole screen is used", Game.previewPaddings[1] + Game.previewPaddings[2], 0)
-Check("  its other keys do nothing", Game.Press("UI_SHORTCUT_PRIMARY") or Game.Press("UI_SHORTCUT_SECONDARY")
+Check("  its other keys do nothing", Game.Press("UI_SHORTCUT_PRIMARY") or Game.Press("UI_SHORTCUT_TERTIARY")
     or Game.Press("UI_SHORTCUT_NEGATIVE") or Game.Press("UI_SHORTCUT_QUATERNARY"), false)
+Check("  one shows it over the preview", Game.Press("UI_SHORTCUT_SECONDARY") and Game.preview == "Oak Chair 1" and not Store.window:IsHidden())
+Game.Press("UI_SHORTCUT_SECONDARY")
 Check("  the key brings it back", Game.Press("UI_SHORTCUT_QUINARY") and not Store.window:IsHidden() and State(), before)
 Game.Click(Row("Browse", "Oak Chair"))
 Game.CloseStore()
@@ -1064,6 +1217,41 @@ Game.OpenStore()
 Check("  also when the store was closed meanwhile", Store.window:IsHidden() or Store.IsPreviewing(), false)
 AT.sv.storeWindowPosition = false
 Store.PlaceWindow()
+
+-- Moving the window out of the way
+Game.CloseStore()
+Game.OpenStore()
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+local handle = Store.handle
+Game.Click(Store.window.collapse)
+Check("aside: not without a preview", Store.window:IsHidden() or not handle:IsHidden(), false)
+Game.Click(Row("Browse", "Oak Chair"))
+local paddings, middle = Game.previewPaddings, Game.previewCenter[1]
+before = State()
+Game.Click(Store.window.collapse)
+Check("  the button hides the window", Store.window:IsHidden() and not handle:IsHidden())
+Check("  the preview goes on, in the middle of the screen", Game.preview == "Oak Chair 1" and Game.previewPaddings[1]
+    + Game.previewPaddings[2] == 0 and Game.previewCenter[1], 2341 / 2)
+local over, under = { Store.window.collapse:GetRect() }, { handle.expand:GetRect() }
+Check("  what brings it back is where the button was", under[1] <= over[1] and under[2] <= over[2] and under[3] >= over[3] and under[4] >= over[4])
+Game.Click(handle.expand)
+Check("  and brings it back", State() == before and handle:IsHidden() and Game.preview, "Oak Chair 1")
+Check("  with the preview beside it again", Game.previewPaddings[1] == paddings[1] and Game.previewPaddings[2] == paddings[2]
+    and Game.previewCenter[1], middle)
+Check("  the key does both", Game.Press("UI_SHORTCUT_SECONDARY") and Store.window:IsHidden() and Game.Press("UI_SHORTCUT_SECONDARY")
+    and Store.window:IsHidden(), false)
+Game.Press("UI_SHORTCUT_SECONDARY")
+Game.LeaveTo("base")
+Check("  escape: the preview is over, the store is back", Game.preview == nil and State() == before and handle:IsHidden())
+Game.Click(Row("Browse", "Oak Chair"))
+Game.Click(Store.window.collapse)
+Game.CloseStore()
+Check("  nothing stays when the store is closed", handle:IsHidden() and not Store.IsWindowAside())
+Game.OpenStore()
+Game.Wait(4)
+if Game.IsWaiting() then Answer() end
+Check("  and it opens as always", Store.window:IsHidden() or Store.IsPreviewing(), false)
 
 local oldBag, oldBank = Game.bags[BAG_BACKPACK], Game.bags[BAG_BANK]
 Game.bags[BAG_BACKPACK] = { [1] = { link = Game.Link(10), count = 1 }, [2] = { link = Game.Link(1), count = 5 } }
@@ -1086,6 +1274,115 @@ Check("  another page ends it", Game.preview == nil and not Store.IsPreviewing()
 Game.CloseStore()
 Game.bags[BAG_BACKPACK], Game.bags[BAG_BANK] = oldBag, oldBank
 
+-- "Show" has what the category can be filtered by ---------------------------------------------------------
+Open()
+Answer()
+local function ShowChoices()
+    local filter, names = AdvancedTraderStorePageBrowse.left:GetNamedChild("Unknown"), {}
+    if filter:IsHidden() then return "hidden" end
+    for i, item in ipairs(filter.field.comboBox.items) do names[i] = item.name end
+    return table.concat(names, ", ")
+end
+local BOTH = "Everything, Only what I don't have yet"
+local ALL_CHOICES = BOTH .. ", Only unresearched traits, Only uncollected set pieces"
+for _, case in ipairs({
+    { "AllItems", ALL_CHOICES }, { "AllWeapons", ALL_CHOICES }, { "Jewelry", ALL_CHOICES }, { "AllConsumables", BOTH },
+    { "Consumable" .. ITEMTYPE_RACIAL_STYLE_MOTIF, BOTH }, { "AllMaterials", BOTH }, { "Consumable" .. ITEMTYPE_POTION, "hidden" },
+    { "AllFurnishings", "hidden" }, { "AllCompanionEquipment", "hidden" }, { "Trophy", "hidden" },
+}) do
+    Search({ category = case[1], sort = "price" })
+    Check("show: choices for " .. case[1], ShowChoices(), case[2])
+end
+local function After(from, unknown, to)
+    Search({ category = from, unknown = unknown, sort = "price" })
+    Game.Click(AdvancedTraderStorePageBrowse.groups[to])
+    return tostring(Store.GetLastSearch().category) .. " " .. tostring(Store.GetLastSearch().unknown)
+end
+Check("  another category drops what it doesn't have", After("AllWeapons", "collection", 5), "AllConsumables nil")
+Check("  and keeps what it has", After("AllWeapons", "any", 5), "AllConsumables any")
+Check("  none at all for furniture", After("AllConsumables", "any", 8), "AllFurnishings nil")
+Check("  a saved search with one is marked", Store.GetSearchProblems({ category = "AllFurnishings", unknown = "any" })[1],
+    "there's nothing like that to learn or collect in this category")
+Search({ category = "AllItems", sort = "price" })
+
+-- What's known about the price, below the listing form ----------------------------------------------------
+local function Details()
+    local details = AdvancedTraderStorePageSell.panel.form.details
+    if details:IsHidden() then return "hidden" end
+    local lines = { details.caption.text }
+    for _, child in ipairs(details.children) do
+        if child.name and child.text and type(child.name) == "table" and not child:IsHidden() then
+            lines[#lines + 1] = child.name.text .. " " .. child.text.text
+        end
+    end
+    return #lines .. " " .. lines[1] .. " / " .. tostring(lines[2]) .. " / " .. tostring(lines[#lines])
+end
+local WHOLE = "9 Prices for one / Suggested 3,500 to 4,500 / Your guilds 3,690 (43 sold)"
+oldBag = Game.bags[BAG_BACKPACK]
+Game.bags[BAG_BACKPACK] = { [1] = { link = Game.Link(1), count = 5 }, [2] = { link = Game.Link(7, 120000), count = 1 },
+    [3] = { link = Game.Link(9), count = 3 } }
+for _, height in ipairs({ 1080, 900, 800 }) do
+    GuiRoot.rect = { 0, 0, 1920, height }
+    Open()
+    Answer()
+    Store.ShowPage("sell")
+    Game.Wait(4)
+    if Game.IsWaiting() then Answer() end
+    Game.Click(AdvancedTraderStorePageSell.backpack)
+    Game.Click(Row("Sell", "Dreugh Wax"))
+    if height == 1080 then
+        Check("details: all sources, then each", Details(), WHOLE)
+        Game.Click(Row("Sell", "Odd Thing"))
+        Check("  none without a price", Details(), "hidden")
+        Game.Click(Row("Sell", "Sealed Woodworking Writ"))
+        Check("  a writ's are for all of it", Details():match("Prices[^/]*"), "Prices for the whole writ ")
+        local form = AdvancedTraderStorePageSell.panel.form
+        local last = form.details:GetNamedChild("Detail8")
+        Check("  above the listings used", select(4, last:GetRect()) <= select(2, AdvancedTraderStorePageSell.panel.counts:GetRect()))
+        Check("  below the button and its note", select(2, form.details:GetRect()) >= select(4, form.problem:GetRect()))
+    else
+        Check("  what doesn't fit is left out, screen " .. height, Details(),
+            height == 900 and "4 Prices for one / TTC 3,640 to 4,500 / Your guilds 3,690 (43 sold)" or "hidden")
+    end
+end
+Game.bags[BAG_BACKPACK] = oldBag
+
+-- The page used last ---------------------------------------------------------------------------------------
+Open()
+for _, key in ipairs({ "listings", "browse", "sell" }) do
+    Store.ShowPage(key)
+    Game.CloseStore()
+    Game.OpenStore()
+    Check("page: opens again on " .. key, Store.IsPageShown(key))
+end
+local function SellPage() return AdvancedTraderStorePageSell end
+Game.Click(SellPage().backpack)
+Game.Click(_G.AdvancedTraderStorePageSellCategoriesChoice5)
+Game.Click(SellPage().header:GetNamedChild("Name"))
+local lastText = SellPage().types.label:GetText()
+Check("page: a category was chosen", lastText, "Consumables")
+AT, Store = Game.Login(Game.Logout())
+Game.isKiosk = true
+Game.OpenStore()
+Store.ShowPage("sell")
+Check("  the Sell page's category after a login", SellPage().types.label:GetText(), lastText)
+Check("  and its order", AT.sv.storeSellSort.key .. tostring(AT.sv.storeSellSort.descending), "namefalse")
+local lastName = nil
+for _, row in ipairs(SellPage().items.rows) do
+    if not row.hidden and row.item and not row.item.isHeading then
+        if lastName then Check("  " .. row.item.name .. " after " .. lastName, lastName:lower() <= row.item.name:lower()) end
+        lastName = row.item.name
+    end
+end
+Store.ShowPage("browse")
+Check("  a trader's opens for buying", Store.IsPageShown("browse"))
+Store.ShowPage("listings")
+Game.CloseStore()
+Game.isKiosk = nil
+Game.OpenStore()
+Check("  which changes nothing at the banker, also after a login", Store.IsPageShown("sell"))
+Game.CloseStore()
+
 -- Every page fits in the window ---------------------------------------------------------------------------
 local function Outside()
     local bad = {}
@@ -1103,9 +1400,9 @@ end
 -- The numbers the pages calculate with have to be the ones in the XML.
 local function SizesDiffer()
     local browse, sell = AdvancedTraderStorePageBrowse, AdvancedTraderStorePageSell
-    local beside = sell.panel:GetWidth() + 10 + sell.craftBag:GetLeft() + sell.craftBag:GetWidth() - sell.backpack:GetLeft() + 10 + 118 + 10
+    local beside = sell.panel:GetWidth() + 10 + sell.craftBag:GetLeft() + sell.craftBag:GetWidth() - sell.backpack:GetLeft() + 10 + 130 + 10
     return browse:GetWidth() - Store.pageWidth .. " " .. browse:GetHeight() - Store.pageHeight .. " "
-        .. browse.left:GetHeight() - (Store.pageHeight - 64) .. " " .. browse.right:GetHeight() - (Store.pageHeight - 64) .. " " .. beside
+        .. browse.left:GetHeight() - (Store.pageHeight - 68) .. " " .. browse.right:GetHeight() - (Store.pageHeight - 68) .. " " .. beside
 end
 for _, size in ipairs({ { 1920, 1080 }, { 1280, 800 }, { 2560, 1440 } }) do
     GuiRoot.rect = { 0, 0, size[1], size[2] }
@@ -1117,12 +1414,45 @@ for _, size in ipairs({ { 1920, 1080 }, { 1280, 800 }, { 2560, 1440 } }) do
         if Game.IsWaiting() then Answer() end
     end
     Search({ category = "AllWeapons", sort = "price" })
-    Check(string.format("size %dx%d: the pages know their size", size[1], size[2]), SizesDiffer(), "0 0 0 0 786")
+    Check(string.format("size %dx%d: the pages know their size", size[1], size[2]), SizesDiffer(), "0 0 0 0 824")
     local ok, problem = pcall(Game.Arrange)
     Game.arranging = nil
     Check(string.format("size %dx%d: nothing else is measured during arranging", size[1], size[2]), ok or problem, true)
     Check(string.format("size %dx%d: everything is inside the window", size[1], size[2]), Outside(), "")
 end
+
+-- Every line that can be seen is at least a pixel on the screen. A fifth of it lost is a border that's missing.
+for _, scale in ipairs({ 0.5, 0.82, 1, 1.6 }) do
+    Game.uiScale = scale
+    Open(Game.Logout())
+    Answer()
+    for _, name in ipairs({ "sell", "listings" }) do
+        Store.ShowPage(name)
+        Game.Wait(4)
+        if Game.IsWaiting() then Answer() end
+    end
+    local thin, lines = {}, 0
+    for _, control in ipairs(Game.controls) do
+        if control.controlType == CT_BACKDROP then
+            local _, top, _, bottom = control:GetRect()
+            local isLine = (control.controlName or ""):find("Line$") ~= nil
+            local size = isLine and bottom - top or control.edge and control.edge[4] ~= 0 and control.edgeSize
+            if size then
+                lines = lines + 1
+                if size * scale < 1 or size > 2.1 then thin[#thin + 1] = control.controlName end
+            end
+        end
+    end
+    Check("lines: a whole pixel at scale " .. scale, lines > 40 and table.concat(thin, ", "), "")
+end
+Game.uiScale = nil
+
+-- A place saved when the window or the screen had another size.
+GuiRoot.rect = { 0, 0, 2337, 1314 }
+AT.sv.storeWindowPosition = { left = 938, top = 700 }
+Store.PlaceWindow()
+Check("place: a saved one that sticks out is moved in", Store.window:GetRight() <= 2337 and Store.window:GetTop() + Store.window:GetHeight() <= 1314)
+AT.sv.storeWindowPosition = false
 
 -- The layout in the XML files -----------------------------------------------------------------------------
 local known, unknown = { ["00000000"] = true }, {}

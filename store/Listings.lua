@@ -16,6 +16,7 @@ local lastError = nil
 local SORT_VALUES = {
     name = function(item) return zo_strlower(item.name) end,
     time = function(item) return item.expiresAt end,
+    stackCount = function(item) return item.stackCount end,
     unitPrice = function(item) return item.unitPrice end,
     price = function(item) return item.price end,
     deal = function(item) return item.margin and -item.margin or -math.huge end,
@@ -106,17 +107,19 @@ function Listings.SetUp(control)
     Widgets.FindParts(page, "Header", "Items", "Empty", "Refresh", "Status")
     Widgets.SetUpButton(page.refresh, Listings.Fetch)
     Widgets.SetUpHeader(page.header,
-        { Deal = "deal", Price = "price", UnitPrice = "unitPrice", Time = "time", Name = "name" }, SetSort)
+        { Deal = "deal", Price = "price", UnitPrice = "unitPrice", StackCount = "stackCount", Time = "time", Name = "name" }, SetSort)
     Widgets.SetUpList(page.items, {
-        template = "AdvancedTrader_ListingRow", rowHeight = 46,
-        parts = { "Icon", "Stack", "Name", "Note", "Remove", "Deal", "Price", "UnitPrice", "Time" },
+        template = "AdvancedTrader_ListingRow", rowHeight = 50,
+        parts = { "Icon", "Name", "Note", "Remove", "Deal", "Price", "UnitPrice", "StackCount", "Time" },
         SetUp = function(row)
             Widgets.SetUpButton(row.remove, function() Listings.Cancel(row.item) end)
+            Widgets.AddTooltip(row.remove, "Take down")
         end,
         Fill = function(row, item)
             Widgets.FillItemCell(row, item, item.state == "canceling" and "Being taken down..." or "")
             row.price:SetText(AT.FormatGold(item.price))
-            row.unitPrice:SetText(item.unitPrice ~= item.price and Widgets.FormatUnitPrice(item.unitPrice) or "")
+            row.unitPrice:SetText(Widgets.FormatUnitPrice(item.unitPrice))
+            row.stackCount:SetText(ZO_CommaDelimitNumber(item.stackCount))
             row.time:SetText(Widgets.FormatTimeLeft(item.expiresAt - GetTimeStamp()))
             -- For your own listings what counts is how far it's off, not whether it's a bargain.
             row.deal:SetText(item.margin and string.format("%+d%%", -zo_round(item.margin)) or "")

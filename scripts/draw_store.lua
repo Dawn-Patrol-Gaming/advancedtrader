@@ -85,7 +85,7 @@ local function Draw(name)
         elseif control.controlType == CT_TEXTURE and control.texture then
             out[#out + 1] = '<div class="pic" style="' .. box .. '"></div>'
         elseif control.controlType == CT_LABEL and r == l then -- as wide as its text
-            Box(string.format("right:%.1fpx;top:%.1fpx;color:%s;font-size:14px;text-shadow:0 0 3px #000", size[1] - r, b - 18,
+            Box(string.format("right:%.1fpx;top:%.1fpx;color:%s;font-size:15px;text-shadow:0 0 3px #000", size[1] - r, b - 18,
                 Css(control.color)), Markup(control.text))
         elseif control.controlType == CT_LABEL then
             local fontSize = control.font:match("|(%d+)|")
@@ -96,10 +96,10 @@ local function Draw(name)
             end
         elseif control.template == "ZO_DefaultEdit" then
             local isEmpty = control:GetText() == ""
-            Text(box, height, isEmpty and (control.defaultText or "") or control:GetText(), isEmpty and grey or white, nil, 16)
+            Text(box, height, isEmpty and (control.defaultText or "") or control:GetText(), isEmpty and grey or white, nil, 18)
         elseif control.template == "ZO_ComboBox" then
             Box(box .. "border:1px solid #555;background:#0c0c0e")
-            Text(box .. "padding:0 26px 0 8px;", height, control:GetText(), white, nil, 16)
+            Text(box .. "padding:0 26px 0 8px;", height, control:GetText(), white, nil, 18)
         elseif control.template == "ZO_Slider" and control.low then
             local share = control.high > control.low and ((control.value or control.low) - control.low) / (control.high - control.low) or 0
             Box(string.format("left:%dpx;top:%dpx;width:%dpx;height:3px;background:#555", l, (t + b) / 2, r - l))
@@ -149,3 +149,5 @@ Search({ category = "AllWeapons", sort = "unitPrice" })
 Draw("weapons")
 Search({ category = "AllItems", sort = "deal" })
 Draw("browse")
+Search({ category = "AllConsumables", sort = "price" })
+Draw("consumables")

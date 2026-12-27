@@ -175,6 +175,10 @@ local table7 = Row(browse.results, "Table")
 Game.Click(table7)
 Game.Wait(2)
 Check("play: a preview", Store.IsPreviewing())
+Store.ToggleWindow()
+Game.Wait(1)
+Store.ToggleWindow()
+Game.Wait(1)
 Store.EndPreview()
 Game.Wait(1)
 
@@ -261,7 +265,7 @@ end
 
 local ids, text = Report("log")
 if arg[1] == "show" then print(text) end
-for _, id in ipairs({ "S0", "B1", "B3", "L1", "L2", "L5", "C1", "C3", "C7", "D2", "D4", "E1", "E2", "F4", "G2", "K2", "M1", "M3",
+for _, id in ipairs({ "S0", "B1", "B3", "L1", "L2", "L5", "C1", "C3", "C7", "D2", "D4", "E1", "E2", "F4", "G2", "K2", "M1", "M3", "M7", "F7",
     "N2", "A1", "A4", "T2", "F2", "N4" }) do
     Check("report: " .. id .. " passed", ids[id], "PASSED")
 end
@@ -290,6 +294,8 @@ Spoil("paid too much", "E2", "bought", Any, "paid", 200)
 Spoil("one of three not listed", "N2", "listed", function(d) return d.asked == 3 end, "good", 2)
 Spoil("more gone than listed", "N2", "listed", function(d) return d.asked == 3 end, "after", { all = 0 })
 Spoil("the bank's window shown", "K2", "bank visit", Any, "bankShown", true)
+Spoil("window not back", "M7", "window aside", function(d) return not d.isAside end, "isWindowHidden", true)
+Spoil("price details missing", "F7", "picked", function(d) return (d.lines or 0) > 0 and d.isRoom end, "areDetailsShown", false)
 Spoil("conversation not over", "B3", "closed", Any, "isTalkOver", false)
 Spoil("tooltip over the window", "L2", "tooltip", Any, "side", "over")
 Spoil("bank open at the reload", "L5", "reload", Any, "isBankOpen", true)

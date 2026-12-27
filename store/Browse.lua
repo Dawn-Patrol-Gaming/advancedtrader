@@ -181,8 +181,9 @@ end
 
 local FILTERS = { "Text", "Category", "Trait", "Enchantment", "Level", "Quality", "Price", "UnitPrice", "Deal",
     "Unknown" }
-local PANEL_TOP = 64 -- of the filters and the searches, in Browse.xml
-local FILTER_HEIGHT = 46 -- as in Browse.xml
+local WIDTH_BESIDE_NAMES = 1022 -- in Browse.xml: the panels at the sides, a result's icon and its other columns
+local PANEL_TOP = 68 -- of the filters and the searches, in Browse.xml
+local FILTER_HEIGHT = 50 -- as in Browse.xml
 local filters = {} -- in this order, and by name: filters.unitPrice.field is what's below the caption
 
 -- Stacks the filters, leaving out what doesn't apply.
@@ -281,7 +282,7 @@ local function SetUpFilters()
     SetUpChoice("trait")
     SetUpChoice("enchantment")
     SetUpChoice("unknown")
-    filters.unknown.field.SetChoices(Store.UNKNOWN_CHOICES)
+
     SetUpRange(filters.level.field, "levelMin", "levelMax", true)
     SetUpLevelKind(filters.level.kind)
     SetUpRange(filters.price.field, "priceMin", "priceMax", true)
@@ -334,7 +335,10 @@ function UpdateFilters(force)
     filters.unitPrice.field.Update(force)
     filters.quality.field.SetValue(search.qualityMin, search.qualityMax)
     filters.deal.field.SetValue(search.dealMin, search.dealMax)
+    local choices = Store.GetUnknownChoices(search.category)
+    filters.unknown.field.SetChoices(choices)
     filters.unknown.field.SetValue(search.unknown)
+    filters.unknown.isShown = #choices > 1
     page.header.SetSort(search.sort, search.descending)
     LayoutFilters()
 end
@@ -364,15 +368,17 @@ local function ItemNote(item)
 end
 
 local function SetUpResults()
-    Widgets.SetUpHeader(page.header, { Deal = "deal", Price = "price", UnitPrice = "unitPrice", Time = "time" }, SetSort)
+    Widgets.SetUpHeader(page.header, { Deal = "deal", Price = "price", UnitPrice = "unitPrice", StackCount = "stackCount",
+        Time = "time" }, SetSort)
     Widgets.SetUpButton(page.more, Browse.ShowMore)
     Widgets.SetUpList(page.results, {
-        template = "AdvancedTrader_ResultRow", rowHeight = 46,
-        parts = { "Icon", "Stack", "Name", "Note", "Deal", "Price", "UnitPrice", "Time" },
+        template = "AdvancedTrader_ResultRow", rowHeight = 50,
+        parts = { "Icon", "Name", "Note", "Deal", "Price", "UnitPrice", "StackCount", "Time" },
         Fill = function(row, item)
-            Widgets.FillItemCell(row, item, ItemNote(item))
+            Widgets.FillItemCell(row, item, ItemNote(item), Store.pageWidth - WIDTH_BESIDE_NAMES)
             row.price:SetText(AT.FormatGold(item.price))
-            row.unitPrice:SetText(item.unitPrice ~= item.price and Widgets.FormatUnitPrice(item.unitPrice) or "")
+            row.unitPrice:SetText(Widgets.FormatUnitPrice(item.unitPrice))
+            row.stackCount:SetText(ZO_CommaDelimitNumber(item.stackCount))
             row.time:SetText(Widgets.FormatTimeLeft(item.expiresAt - GetTimeStamp()))
             local text, color = Widgets.FormatDeal(item)
             row.price:SetColor(unpack(item.margin and color or COLORS.text)) -- plain when there's nothing to compare with
@@ -383,11 +389,16 @@ local function SetUpResults()
         IsChosen = Store.WasPreviewed,
         OnEnter = function(row, item)
             Widgets.ShowItemTooltip(row, item, true)
+            if not item.margin then -- its 0% isn't a real one
+                InitializeTooltip(InformationTooltip, row.deal, LEFT, 12, 0, RIGHT)
+                SetTooltipText(InformationTooltip, "No price data")
+            end
             if Store.CanPreview(item) then WINDOW_MANAGER:SetMouseCursor(MOUSE_CURSOR_PREVIEW) end
             Store.UpdateKeybinds()
         end,
         OnExit = function()
             Widgets.HideItemTooltip()
+            ClearTooltip(InformationTooltip)
             WINDOW_MANAGER:SetMouseCursor(MOUSE_CURSOR_DO_NOT_CARE)
             Store.UpdateKeybinds()
         end,
@@ -534,12 +545,19 @@ end
 
 -- What depends on the size of the page and can't be said in the XML.
 local function Layout()
-    -- The categories together are as wide as the page.
-    local step = (Store.pageWidth + 4) / #page.groups
+    -- The categories together are as wide as the page; what their names leave is shared equally.
+    local widths, left = {}, Store.pageWidth + 4
     for i, button in ipairs(page.groups) do
+        widths[i] = GetStringWidthScaled(AdvancedTraderFontCount, button.group.name, 1, SPACE_INTERFACE)
+        left = left - widths[i]
+    end
+    local x = 0
+    for i, button in ipairs(page.groups) do
+        local step = widths[i] + left / #page.groups
         button:SetWidth(step - 4)
         button:ClearAnchors()
-        button:SetAnchor(TOPLEFT, page, TOPLEFT, (i - 1) * step, 0)
+        button:SetAnchor(TOPLEFT, page, TOPLEFT, x, 0)
+        x = x + step
     end
     LayoutFilters()
     -- The saved searches get the larger part of the height.
@@ -550,7 +568,10 @@ end
 function Browse.SetUp(control)
     page = control
     Widgets.FindParts(page, "Left", "Right", "Types", "Header", "Results", "Empty", "More", "Status")
+    Widgets.SetUpBorder(page.left)
+    Widgets.SetUpBorder(page.right)
     search = Store.GetLastSearch()
+    Store.CleanSearch(search)
     SetUpCategories()
     SetUpFilters()
     SetUpResults()

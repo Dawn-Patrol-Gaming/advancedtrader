@@ -30,10 +30,11 @@ local function IsListedRight(d)
     if d.isUnknown or d.good ~= d.asked then return false end
     return not d.isAlone or d.before.all - d.after.all == d.good * d.quantity
 end
+local function WasClosed(d) return d.error == "dropped" or d.error and d.error:find("the store was closed", 1, true) ~= nil end
 local function Listing(IsWanted)
     -- Closing the window on purpose (K5) ends what's still to come; that isn't a failure.
     return function(session)
-        return Every(session, "listed", function(d) return d.isUnknown or IsWanted(d) and d.error ~= "dropped" end, IsListedRight, DescribeListing)
+        return Every(session, "listed", function(d) return d.isUnknown or IsWanted(d) and not WasClosed(d) end, IsListedRight, DescribeListing)
     end
 end
 
@@ -80,7 +81,8 @@ return { name = "AdvancedTrader", tests = {
     { id = "B3", what = "Closing leaves the game as it was", Check = function(session)
         return Every(session, "closed", function(d) return HUD[d.menu] end,
             function(d) return d.isTalkOver and not d.isBankOpen and not d.isBankHidden and not d.isPreviewing end,
-            function(d) return string.format("conversation over %s, bank open %s", tostring(d.isTalkOver), tostring(d.isBankOpen)) end)
+            function(d) return string.format("conversation over %s (%s), bank open %s", tostring(d.isTalkOver), tostring(d.interaction),
+                tostring(d.isBankOpen)) end)
     end, look = "Mouse and keys work normally afterwards, whether closed with X, Escape or by walking away" },
     { id = "L1", what = "Window at the right edge, the bags in one row", Check = function(session)
         return Every(session, "layout", function(d) return d.page == "sell" and not d.wasDragged end,
@@ -171,6 +173,10 @@ return { name = "AdvancedTrader", tests = {
     { id = "F4", what = "Lists a part of a stack from the backpack", Check = Listing(function(d) return d.from == "backpack" and d.isPart end) },
     { id = "F5", what = "Lists from the craft bag", Check = Listing(function(d) return d.from == "craft bag" end) },
     { id = "F6", what = "Lists a sealed master writ", Check = Listing(function(d) return d.isVoucher end), look = "The total was right for the whole writ" },
+    { id = "F7", what = "What's known about the price, below the listing form", Check = function(session)
+        return Every(session, "picked", function(d) return (d.lines or 0) > 0 and d.isRoom end,
+            function(d) return d.areDetailsShown end, function(d) return d.item end)
+    end, look = "The same numbers as on the item's tooltip; nothing cut off" },
     { id = "N2", what = "Several listings from one stack", Check = Listing(function(d) return d.asked > 1 and d.from ~= "bank" end),
         look = "The sliders and fields of the form follow each other (F3, N1)" },
     { id = "N3", what = "Several listings from the bank", Check = Listing(function(d) return d.asked > 1 and d.from == "bank" end) },
@@ -240,6 +246,12 @@ return { name = "AdvancedTrader", tests = {
         if not session:First("preview", function(d) return d.isAside and d.isWindowHidden end) then return nil end
         return Every(session, "preview ended", function(d) return d.wasAside and not d.isClosing and d.isStoreOpen end, function(d) return d.isWindowShown end)
     end },
+
+    { id = "M7", what = "Moving the window out of the way and back during a preview", Check = function(session)
+        if #session:All("window aside") < 2 then return nil end
+        return Every(session, "window aside", function() return true end,
+            function(d) return d.isWindowHidden == d.isAside and d.isHandleHidden ~= d.isAside and d.isCamera end)
+    end, look = "The item moves to the middle of the screen and back beside the window; the button on the right edge works" },
 
     -- Tooltips
     { id = "A1", what = "Price, averages and sources on tooltips", Check = function(session)

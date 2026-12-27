@@ -9,7 +9,7 @@
 --   priceMin, priceMax, unitPriceMin, unitPriceMax
 --   dealMin, dealMax          AT.DEAL_OVERPRICED to AT.DEAL_BUYIT
 --   unknown                   "any", "trait" or "collection": only what you don't have yet
---   sort, descending          "time", "price", "unitPrice" or "deal"
+--   sort, descending          "time", "price", "unitPrice", "stackCount" or "deal"
 --
 -- The categories and what can be filtered in each come from the game's own definitions
 -- (tradinghousecategories_shared.lua), so categories added by an update appear by themselves.
@@ -34,11 +34,18 @@ local LOCAL_FIELDS = { "unitPriceMin", "unitPriceMax", "dealMin", "dealMax", "un
 
 local ALL_ITEMS, ALL_SUBCATEGORIES = "AllItems", "AllSubcategories"
 
-Store.UNKNOWN_CHOICES = {
+local UNKNOWN_CHOICES = {
     { name = "Everything" },
     { name = "Only what I don't have yet", value = "any" },
     { name = "Only unresearched traits", value = "trait" },
     { name = "Only uncollected set pieces", value = "collection" },
+}
+-- Besides gear, the game's categories with things to learn or collect: motifs and their chapters, recipes and
+-- furnishing plans, containers (style pages, runeboxes), scripts for scribing, and runes.
+local LEARNABLE = {
+    AllConsumables = true, Miscellaneous = true, AllMaterials = true,
+    ["Consumable" .. ITEMTYPE_RACIAL_STYLE_MOTIF] = true, ["Consumable" .. ITEMTYPE_CONTAINER] = true,
+    ["TradeMaterial" .. CRAFTING_TYPE_ENCHANTING] = true,
 }
 
 Store.DEAL_NAMES = {
@@ -163,6 +170,24 @@ local function FindChoice(featureKey, value)
     return nil
 end
 
+-- What "Show" can be set to in a category; the first means all. Only that one where there's nothing to learn or
+-- collect, like furniture and companion equipment.
+function Store.GetUnknownChoices(categoryKey)
+    local traits = Store.GetFeatureKey(categoryKey, "Traits")
+    if categoryKey == ALL_ITEMS or traits and not traits:find("^Companion") then return UNKNOWN_CHOICES end
+    if LEARNABLE[categoryKey] or tostring(categoryKey):find("^ConsumableRecipe") then
+        return { UNKNOWN_CHOICES[1], UNKNOWN_CHOICES[2] }
+    end
+    return { UNKNOWN_CHOICES[1] }
+end
+
+local function CanShowUnknown(categoryKey, which)
+    for _, choice in ipairs(Store.GetUnknownChoices(categoryKey)) do
+        if choice.value == which then return true end
+    end
+    return false
+end
+
 -- Drops what the chosen category can't be filtered by, e.g. the trait after switching to potions.
 function Store.CleanSearch(search)
     local params = Store.GetCategory(search.category)
@@ -175,6 +200,7 @@ function Store.CleanSearch(search)
     if not Store.GetFeatureKey(search.category, "LevelRange") then
         search.levelMin, search.levelMax, search.levelChampion = nil, nil, nil
     end
+    if not CanShowUnknown(search.category, search.unknown) then search.unknown = nil end
 end
 
 -- What's wrong with a stored search, as a list of texts; empty when it can be used as it is.
@@ -195,6 +221,9 @@ function Store.GetSearchProblems(search)
         and not FindChoice(Store.GetFeatureKey(search.category, "Enchantments"), search.enchantment) then
         problems[#problems + 1] = "enchantment " .. tostring(search.enchantment)
             .. " can't be searched for in this category"
+    end
+    if not CanShowUnknown(search.category, search.unknown) then
+        problems[#problems + 1] = "there's nothing like that to learn or collect in this category"
     end
     return problems
 end
@@ -250,12 +279,12 @@ function Store.ApplyToServer(search, nameHashes)
     end
 end
 
--- The order asked of the server. It doesn't know deals: the newest listings come first then, being the
+-- The order asked of the server. It can't sort by deal or quantity: the newest listings come first then, being the
 -- ones nobody has picked over yet.
 function Store.GetServerSort(search)
     if search.sort == "time" then return TRADING_HOUSE_SORT_EXPIRY_TIME, not search.descending end
     if search.sort == "price" then return TRADING_HOUSE_SORT_SALE_PRICE, not search.descending end
-    if search.sort == "deal" then return TRADING_HOUSE_SORT_EXPIRY_TIME, false end
+    if search.sort == "deal" or search.sort == "stackCount" then return TRADING_HOUSE_SORT_EXPIRY_TIME, false end
     return TRADING_HOUSE_SORT_SALE_PRICE_PER_UNIT, not search.descending
 end
 
@@ -305,9 +334,10 @@ function Store.PassesLocalFilters(search, item)
     if search.unitPriceMin and item.unitPrice < search.unitPriceMin then return false end
     if search.unitPriceMax and item.unitPrice > search.unitPriceMax then return false end
     if search.dealMin or search.dealMax then
-        if item.deal == AT.DEAL_DONT_SHOW then return false end
-        if item.deal < (search.dealMin or AT.DEAL_OVERPRICED) then return false end
-        if item.deal > (search.dealMax or AT.DEAL_BUYIT) then return false end
+        -- Without a price to compare with it counts as 0%: it stays when overpriced items are left out.
+        local deal = item.deal == AT.DEAL_DONT_SHOW and AT.DEAL_OKAY or item.deal
+        if deal < (search.dealMin or AT.DEAL_OVERPRICED) then return false end
+        if deal > (search.dealMax or AT.DEAL_BUYIT) then return false end
     end
     if search.unknown and not Store.IsUnknown(item.link, search.unknown) then return false end
     return true
@@ -367,7 +397,7 @@ function Store.DescribeSearch(search)
     if search.dealMin or search.dealMax then
         Add("Deal", RangeText(search.dealMin, search.dealMax, function(deal) return Store.DEAL_NAMES[deal] end), true)
     end
-    for _, choice in ipairs(Store.UNKNOWN_CHOICES) do
+    for _, choice in ipairs(UNKNOWN_CHOICES) do
         if choice.value and choice.value == search.unknown then Add("Show", choice.name, true) end
     end
     if #lines == 0 then lines[1] = "Everything" end

@@ -78,17 +78,6 @@ local function GetStoreOptions(sv, defaults)
         Checkbox("Go straight to the store at traders",
             "Skip the trader's dialog. Hold Shift while talking to them to see it.", "storeSkipTraderDialog"),
         {
-            type = "dropdown",
-            name = "First page at a banker",
-            tooltip = "At a guild trader it's always the page for buying.",
-            choices = { "Buy", "Sell", "My listings" },
-            choicesValues = { "browse", "sell", "listings" },
-            getFunc = function() return sv.storeBankerTab end,
-            setFunc = function(value) sv.storeBankerTab = value end,
-            disabled = IsOff,
-            default = defaults.storeBankerTab,
-        },
-        {
             type = "button", name = "Window back to its place",
             tooltip = "Drag the store window by its top bar to move it. This puts it back at the right edge of the screen.",
             func = function()

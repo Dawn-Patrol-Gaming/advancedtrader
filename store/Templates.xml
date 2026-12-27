@@ -4,10 +4,12 @@
 
      Everything is virtual, so nothing is made before a store is opened. -->
 <GuiXml>
-    <Font name="AdvancedTraderFont" font="$(MEDIUM_FONT)|16|soft-shadow-thin"/>
-    <Font name="AdvancedTraderFontSmall" font="$(MEDIUM_FONT)|14|soft-shadow-thin"/>
-    <Font name="AdvancedTraderFontBold" font="$(BOLD_FONT)|16|soft-shadow-thin"/>
-    <Font name="AdvancedTraderFontTitle" font="$(BOLD_FONT)|20|soft-shadow-thin"/>
+    <Font name="AdvancedTraderFont" font="$(MEDIUM_FONT)|18|soft-shadow-thin"/>
+    <Font name="AdvancedTraderFontSmall" font="$(MEDIUM_FONT)|17|soft-shadow-thin"/>
+    <!-- The names of the categories, where there's little room. -->
+    <Font name="AdvancedTraderFontCount" font="$(MEDIUM_FONT)|15|soft-shadow-thin"/>
+    <Font name="AdvancedTraderFontBold" font="$(BOLD_FONT)|18|soft-shadow-thin"/>
+    <Font name="AdvancedTraderFontTitle" font="$(BOLD_FONT)|22|soft-shadow-thin"/>
 
     <Controls>
         <!-- Texts -->
@@ -72,8 +74,8 @@
             </Controls>
         </Control>
         <EditBox name="AdvancedTrader_Edit" inherits="ZO_DefaultEdit" font="AdvancedTraderFont" maxInputCharacters="100" virtual="true">
-            <Anchor point="TOPLEFT" offsetX="7" offsetY="3"/>
-            <Anchor point="BOTTOMRIGHT" offsetX="-7" offsetY="-3"/>
+            <Anchor point="TOPLEFT" offsetX="7" offsetY="2"/>
+            <Anchor point="BOTTOMRIGHT" offsetX="-7" offsetY="-2"/>
         </EditBox>
 
         <!-- Column headings. The arrow shows which way it's sorted. -->
@@ -93,7 +95,7 @@
             <Controls>
                 <Texture name="$(parent)Arrow" hidden="true">
                     <Dimensions x="16" y="16"/>
-                    <Anchor point="LEFT" offsetX="32"/>
+                    <Anchor point="LEFT" offsetX="38"/>
                 </Texture>
             </Controls>
         </Label>
@@ -122,30 +124,26 @@
                 </Label>
             </Controls>
         </Control>
-        <Label name="AdvancedTrader_StackCount" inherits="AdvancedTrader_Text" font="AdvancedTraderFontSmall" horizontalAlignment="RIGHT" virtual="true"/>
-        <!-- An item: its icon with the size of the stack on it. The page adds the columns, and between those and
+        <!-- An item: its icon. The page adds the columns, and between those and
              the icon the name ("$(parent)Name") and a line below it ("$(parent)Note"). -->
         <Control name="AdvancedTrader_ItemRow" inherits="AdvancedTrader_Row" virtual="true">
-            <Dimensions y="46"/>
+            <Dimensions y="50"/>
             <Controls>
                 <Texture name="$(parent)Icon">
-                    <Dimensions x="36" y="36"/>
+                    <Dimensions x="38" y="38"/>
                     <Anchor point="LEFT" offsetX="6"/>
                 </Texture>
-                <Label name="$(parent)Stack" inherits="AdvancedTrader_StackCount">
-                    <Anchor point="BOTTOMRIGHT" relativeTo="$(parent)Icon" relativePoint="BOTTOMRIGHT" offsetX="2" offsetY="3"/>
-                </Label>
             </Controls>
         </Control>
-        <!-- Widgets.FillItemCell makes it 40 high when there's no line below it, which puts it in the middle. -->
+        <!-- Widgets.FillItemCell makes it 46 high when there's no line below it, which puts it in the middle. -->
         <Label name="AdvancedTrader_ItemName" inherits="AdvancedTrader_BoldText" virtual="true">
-            <Dimensions y="20"/>
+            <Dimensions y="23"/>
         </Label>
         <Label name="AdvancedTrader_ItemNote" inherits="AdvancedTrader_SmallText" virtual="true">
-            <Dimensions y="18"/>
+            <Dimensions y="22"/>
         </Label>
         <Label name="AdvancedTrader_Cell" inherits="AdvancedTrader_Text" horizontalAlignment="RIGHT" virtual="true">
-            <Dimensions y="46"/>
+            <Dimensions y="50"/>
         </Label>
         <Label name="AdvancedTrader_PriceCell" inherits="AdvancedTrader_Cell" font="AdvancedTraderFontBold" color="EDC959" virtual="true"/>
         <Label name="AdvancedTrader_DimCell" inherits="AdvancedTrader_Cell" color="949694" virtual="true"/>

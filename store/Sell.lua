@@ -12,7 +12,7 @@ local Sell = {}
 Store.Sell = Sell
 
 local REFRESH_TIMER = AT.name .. "StoreBag"
-local WIDTH_BESIDE_ICONS = 786 -- in Sell.xml: the form, the three bags, the spaces, and 118 to type a name
+local WIDTH_BESIDE_ICONS = 824 -- in Sell.xml: the form, the three bags, the spaces, and 130 to type a name
 
 local page, form
 local BAGS = {
@@ -39,8 +39,7 @@ local PRICE_NOTES = {
     last = "Your last price", ours = "AdvancedTrader's price", vendor = "No price known; three times the vendor price",
 }
 
--- As often as the quantity fits into the stack and there are listings left. How many are left isn't known while
--- something is being fetched from the bank; the store refuses what's too many then.
+-- As often as the quantity fits into the stack and there are listings left.
 local function GetMaxTimes()
     local max = math.floor(offer.item.stackCount / offer.quantity)
     local count, limit = Store.GetListingCounts(Store.guildId)
@@ -76,6 +75,41 @@ local function UpdateTimes(source)
     form.list.label:SetText(Sell.GetListText())
 end
 
+-- What's known about the item's price, below the form: all sources together, then each of them. The same as on the
+-- item's tooltip. A block that doesn't fit into the height of the window is left out.
+local DETAILS_TOP, DETAILS_BOTTOM = 560, 40 -- in Sell.xml: where they start, and the listings used below them
+local DETAIL_HEIGHT, DETAIL_GAP, FIRST_DETAIL = 22, 8, 32
+local detailRows, detailsOf = {}, nil
+
+local function ShowDetails(itemLink)
+    if itemLink == detailsOf then return end
+    detailsOf = itemLink
+    local space = Store.pageHeight - DETAILS_TOP - DETAILS_BOTTOM
+    local y, used = FIRST_DETAIL, 0
+    for _, block in ipairs({ AT.GetSpreadTexts(itemLink), AT.GetSourceTexts(itemLink) }) do
+        if #block > 0 and y + #block * DETAIL_HEIGHT <= space then
+            for _, entry in ipairs(block) do
+                used = used + 1
+                local row = detailRows[used]
+                if not row then
+                    row = CreateControlFromVirtual("$(parent)Detail", form.details, "AdvancedTrader_PriceDetail", used)
+                    Widgets.FindParts(row, "Name", "Text")
+                    detailRows[used] = row
+                end
+                row:ClearAnchors()
+                row:SetAnchor(TOPLEFT, form.details, TOPLEFT, 0, y)
+                row.name:SetText(entry.name)
+                row.text:SetText(entry.text)
+                y = y + DETAIL_HEIGHT
+            end
+            y = y + DETAIL_GAP
+        end
+    end
+    for i, row in ipairs(detailRows) do row:SetHidden(i > used) end
+    form.details:SetHidden(used == 0)
+    form.details.caption:SetText(Store.GetVoucherCount(itemLink) and "Prices for the whole writ" or "Prices for one")
+end
+
 -- The number of items a stack counts for and what one costs is shown in three ways that follow each other:
 -- price each, total and the sliders. source: the one being changed by hand.
 local function UpdateForm(source)
@@ -97,6 +131,7 @@ local function UpdateForm(source)
     end
 
     UpdateTimes(source)
+    ShowDetails(item.link)
 
     local last, ours = Store.GetLastPrice(item.link), item.unitPrice
     form.lastPrice.SetEnabled(last ~= nil)
@@ -144,6 +179,8 @@ local function CanList()
     if count and count + Store.CountRequests("post") >= max then
         return false, string.format("All %d of your listings here are taken", max)
     end
+    -- Another guild was just chosen. Without waiting for this an item could leave the bank for nothing.
+    if not count and Store.CountRequests("listings") > 0 then return false, "Counting your listings here..." end
     if listing[offer.item.id] then return false, "Being listed..." end
     return true
 end
@@ -166,6 +203,7 @@ local function Pick(item)
         offer = { item = item, quantity = quantity, unitPrice = unitPrice, from = from, times = 1 }
         Widgets.FillItemCell(form.picked, item,
             string.format("%s in your %s", ZO_CommaDelimitNumber(item.stackCount), bag.name))
+        form.picked.name:SetText(item.name) -- the line below it has the count
     else
         offer = nil
     end
@@ -250,23 +288,37 @@ function Sell.CanList()
     return (CanList())
 end
 
--- Shows the types in the chosen category; all of them are wanted at first.
-local function SetCategory(newCategory, categoryName)
+-- The choice with this value, or the first one, which is everything.
+local function FindChoice(choices, value)
+    for _, choice in ipairs(choices) do
+        if choice.value == value then return choice end
+    end
+    return choices[1]
+end
+
+-- Shows the types in the chosen category; all of them are wanted unless one is given.
+local function SetCategory(newCategory, categoryName, wantedType)
     category = newCategory
     local types = Store.GetItemTypes(category)
-    itemType = types[1].value
+    itemType = FindChoice(types, wantedType).value
     page.types.SetChoices(types, itemType, categoryName)
 end
 
--- The craft bag has categories of its own, so this starts with everything.
+local function RememberFilters()
+    AT.sv.storeSellFilters[bag.key] = { category = category, itemType = itemType }
+end
+
+-- With the category and type it had last; every bag has its own.
 local function SetBag(newBag)
     bag = newBag
     for _, other in ipairs(BAGS) do page[other.key].SetOn(other == bag) end
     local categories = Store.GetItemCategories(bag.bagId)
     -- In a small window the icons get closer together, so that there's room to type a name.
     page.categories:SetWidth(zo_clamp(Store.pageWidth - WIDTH_BESIDE_ICONS, 100, #categories * Widgets.ICON_STEP))
-    page.categories.SetChoices(categories, categories[1].value)
-    SetCategory(categories[1].value, categories[1].name)
+    local last = AT.sv.storeSellFilters[bag.key] or {}
+    local choice = FindChoice(categories, last.category)
+    page.categories.SetChoices(categories, choice.value)
+    SetCategory(choice.value, choice.name, last.itemType)
 end
 
 local function ShowBag(newBag)
@@ -282,6 +334,7 @@ local function SetSort(key)
     else
         sortKey, sortDescending = key, key ~= "name"
     end
+    AT.sv.storeSellSort = { key = sortKey, descending = sortDescending }
     UpdateItems()
 end
 
@@ -296,10 +349,12 @@ local function SetUpItems()
     end)
     Widgets.SetUpIconRow(page.categories, function(value, name)
         SetCategory(value, name)
+        RememberFilters()
         UpdateItems()
     end)
     Widgets.SetUpIconRow(page.types, function(value)
         itemType = value
+        RememberFilters()
         UpdateItems()
     end)
     Widgets.SetUpField(page.filter, function(text)
@@ -309,8 +364,8 @@ local function SetUpItems()
     Widgets.SetUpHeader(page.header, { Total = "total", StackCount = "stackCount", UnitPrice = "unitPrice", Name = "name" },
         SetSort)
     Widgets.SetUpList(page.items, {
-        template = "AdvancedTrader_SellRow", rowHeight = 46,
-        parts = { "Icon", "Stack", "Name", "Note", "Total", "StackCount", "UnitPrice" },
+        template = "AdvancedTrader_SellRow", rowHeight = 50,
+        parts = { "Icon", "Name", "Note", "Total", "StackCount", "UnitPrice" },
         Fill = function(row, item)
             local last, left = Store.GetLastPrice(item.link), listing[item.id]
             Widgets.FillItemCell(row, item, left and (left > 1 and string.format("Being listed, %d to go...", left) or "Being listed...")
@@ -361,8 +416,11 @@ end
 local function SetUpForm()
     Widgets.FindParts(form, "Picked", "QuantitySlider", "Quantity", "TimesCaption", "TimesSlider", "Times", "EachCaption",
         "PriceSlider", "UnitPrice", "LastPrice", "OurPrice", "PriceNote", "TotalCaption", "Total", "Compare", "Fees", "Profit",
-        "List", "Problem")
-    Widgets.FindParts(form.picked, "Icon", "Stack", "Name", "Note")
+        "List", "Problem", "Details", "Line")
+    Widgets.FindParts(form.picked, "Icon", "Name", "Note")
+    Widgets.FindParts(form.details, "Caption", "Line")
+    form.line:SetHeight(Widgets.GetLineSize())
+    form.details.line:SetHeight(Widgets.GetLineSize())
 
     local function SetUpNumber(field, OnChange, isWhole)
         Widgets.SetUpField(field, function(text)
@@ -397,8 +455,10 @@ function Sell.SetUp(control)
     Widgets.FindParts(page, "Panel", "Backpack", "Bank", "CraftBag", "Categories", "Types", "Filter", "Header", "Items", "None")
     Widgets.FindParts(page.panel, "Form", "Hint", "Counts")
     form = page.panel.form
+    Widgets.SetUpBorder(page.panel)
     SetUpItems()
     SetUpForm()
+    if AT.sv.storeSellSort then sortKey, sortDescending = AT.sv.storeSellSort.key, AT.sv.storeSellSort.descending end
     SetBag(BAGS[1])
 
     -- Something came into the bag, was sold or moved while the page is open. In bursts, so with a pause.
@@ -428,7 +488,7 @@ function Sell.Refresh()
     Store.ForgetItemGroups()
     UpdateItems(true)
     -- This also tells how many listings are used, which the game only knows for the store it's in.
-    if Store.IsReady() and Store.CanSell() and not Store.GetListings(Store.guildId) then
+    if Store.IsReady() and Store.CanSell() and not (Store.GetListings(Store.guildId) and Store.AreCountsCurrent(Store.guildId)) then
         Store.FetchListings(Store.guildId, function() UpdateStatus() end)
     end
 end

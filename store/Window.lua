@@ -13,8 +13,8 @@ local Widgets = Store.Widgets
 
 local EVENT_NAME = AT.name .. "StoreWindow"
 local SYSTEM_NAME = "tradingHouse"
-local MAX_WIDTH, MAX_HEIGHT, MIN_WIDTH, MIN_HEIGHT = 1400, 860, 1000, 680
-local GOOD_WIDTH = 1220 -- the Buy page needs this much for the names
+local MAX_WIDTH, MAX_HEIGHT, MIN_WIDTH, MIN_HEIGHT = 1440, 900, 1000, 720
+local GOOD_WIDTH = 1280 -- the Buy page needs this much for the names
 Store.TOOLTIP_SPACE = 880 -- beside the window, for an item's tooltip and the one it's compared with
 
 local PAGES = {
@@ -23,7 +23,7 @@ local PAGES = {
     { key = "listings", object = "Listings" },
 }
 
-local window = nil
+local window, windowWidth, windowHeight = nil, 0, 0
 local scene
 local currentPage = nil
 local tabs, pages = {}, {}
@@ -193,6 +193,8 @@ function Store.ShowPage(key)
     Store.EndPreview()
     if currentPage then GetPageObject(currentPage).Hide() end
     currentPage = key
+    -- For the next time. A guild trader's store always opens for buying.
+    if not IsUnitGuildKiosk("interact") then AT.sv.storeBankerTab = key end
     for _, page in ipairs(PAGES) do
         pages[page.key]:SetHidden(page.key ~= key)
         tabs[page.key].SetOn(page.key == key)
@@ -236,14 +238,7 @@ local keybinds = {
             if Run then Run() end
         end,
     },
-    {
-        keybind = "UI_SHORTCUT_SECONDARY",
-        name = function() return currentPage == "browse" and "Search again" or "Refresh" end,
-        visible = function() return currentPage ~= "sell" end,
-        callback = function()
-            if currentPage == "browse" then Store.Browse.SearchAgain() else Store.Listings.Fetch() end
-        end,
-    },
+
     {
         keybind = "UI_SHORTCUT_TERTIARY",
         name = "Show more results",
@@ -263,11 +258,29 @@ local keybinds = {
         callback = function() Store.StepGuild(1) end,
     },
 }
--- These are about what's in the window, so not while a preview has taken its place.
+-- These are about what's in the window, so not while it's out of the way of a preview.
 for _, keybind in ipairs(keybinds) do
     local IsVisible = keybind.visible
     keybind.visible = function() return not Store.IsWindowAside() and IsVisible() end
 end
+-- During a preview this key moves the window out of the way and back.
+keybinds[#keybinds + 1] = {
+    keybind = "UI_SHORTCUT_SECONDARY",
+    name = function()
+        if Store.IsPreviewing() then return Store.IsWindowAside() and "Show the window" or "Hide the window" end
+        return currentPage == "browse" and "Search again" or "Refresh"
+    end,
+    visible = function() return Store.IsPreviewing() or currentPage ~= "sell" end,
+    callback = function()
+        if Store.IsPreviewing() then
+            Store.ToggleWindow()
+        elseif currentPage == "browse" then
+            Store.Browse.SearchAgain()
+        else
+            Store.Listings.Fetch()
+        end
+    end,
+}
 keybinds[#keybinds + 1] = {
     keybind = "UI_SHORTCUT_QUINARY",
     name = function() return (GetPreviewAction()) or "" end,
@@ -286,6 +299,7 @@ end
 function Store.OnPreviewChanged()
     local page = currentPage and GetPageObject(currentPage)
     if page and page.OnPreviewChanged then page.OnPreviewChanged() end -- marks the item
+    window.collapse.SetEnabled(Store.IsPreviewing())
     Store.UpdateKeybinds()
 end
 
@@ -319,7 +333,9 @@ function Store.PlaceWindow()
     local position = AT.sv.storeWindowPosition
     window:ClearAnchors()
     if position then
-        window:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, position.left, position.top)
+        -- The window or the screen can have had another size then.
+        window:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, zo_clamp(position.left, 0, math.max(GuiRoot:GetWidth() - windowWidth, 0)),
+            zo_clamp(position.top, 0, math.max(GuiRoot:GetHeight() - windowHeight, 0)))
     else
         -- Up a little from the middle, for the keys at the bottom of the screen.
         window:SetAnchor(RIGHT, GuiRoot, RIGHT, -12, -28)
@@ -335,6 +351,7 @@ local function CreateStoreWindow()
     local width = zo_clamp(screenWidth - Store.TOOLTIP_SPACE - 12, zo_clamp(screenWidth - 60, MIN_WIDTH, GOOD_WIDTH), MAX_WIDTH)
     local height = zo_clamp(GuiRoot:GetHeight() - 130, MIN_HEIGHT, MAX_HEIGHT)
     window:SetDimensions(width, height)
+    windowWidth, windowHeight = width, height
     Store.PlaceWindow()
     window:SetHandler("OnMoveStop", function()
         AT.sv.storeWindowPosition = { left = zo_round(window:GetLeft()), top = zo_round(window:GetTop()) }
@@ -344,11 +361,25 @@ local function CreateStoreWindow()
     -- one that's measured while the game is still arranging the window stays where it was at that moment.
     Store.pageWidth, Store.pageHeight = width - 24, height - 72
 
-    Widgets.FindParts(window, "PreviousGuild", "Guild", "NextGuild", "Gold", "Close")
+    -- What's left of the window while it's out of the way of a preview; shown by Preview.lua.
+    local handle = CreateControlFromVirtual(AT.name .. "StoreHandle", GuiRoot, "AdvancedTrader_StoreHandle")
+    Store.handle = handle
+    handle:SetAnchor(TOPRIGHT, window, TOPRIGHT, -12, 12)
+    Widgets.FindParts(handle, "Expand")
+    Widgets.SetUpButton(handle.expand, function() Store.ToggleWindow() end)
+
+    Widgets.FindParts(window, "PreviousGuild", "Guild", "NextGuild", "Gold", "Collapse", "Close", "Background")
+    Widgets.SetUpBorder(window.background)
     Widgets.SetUpButton(window.previousGuild, function() Store.StepGuild(-1) end)
     Widgets.SetUpDropdown(window.guild, Store.SelectGuild)
     Widgets.SetUpButton(window.nextGuild, function() Store.StepGuild(1) end)
     Widgets.SetUpButton(window.close, function() SCENE_MANAGER:HideCurrentScene() end)
+    Widgets.SetUpButton(window.collapse, function() Store.ToggleWindow() end)
+    window.collapse.SetEnabled(false)
+    Widgets.AddTooltip(window.collapse, function()
+        return Store.IsPreviewing() and "Hide the window to see the whole preview"
+            or "While an item is previewed, this hides the window"
+    end)
     for _, page in ipairs(PAGES) do
         tabs[page.key] = window:GetNamedChild("Tab" .. page.object)
         Widgets.SetUpButton(tabs[page.key], function() Store.ShowPage(page.key) end)

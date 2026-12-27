@@ -41,7 +41,7 @@ local function FindMisplaced(window)
     local function Look(control)
         for i = 1, control:GetNumChildren() do
             local child = control:GetChild(i)
-            if not child:IsHidden() then
+            if child and not child:IsHidden() then -- some of the game's own can't be reached
                 local name = (child:GetName() or ""):gsub("^AdvancedTraderStore", "")
                 if child:GetWidth() > 0 and child:GetHeight() > 0 and #outside < 8 and (child:GetLeft() < left
                     or child:GetTop() < top or child:GetRight() > right or child:GetBottom() > bottom) then
@@ -92,15 +92,22 @@ local function OnSceneStateChange(_, newState)
     elseif newState == SCENE_HIDDEN then
         local opening = openings
         page = nil
-        log:Later(1500, function()
+        local function Look(isLate)
             if opening ~= openings then return end -- open again already
+            -- The way back from the bank can take a moment longer.
+            if not isLate and GetInteractionType() ~= INTERACTION_NONE then
+                log:Later(4000, function() Look(true) end)
+                return
+            end
             local current = SCENE_MANAGER:GetCurrentScene()
             log:Add("closed", {
                 menu = current and current:GetName(), isTalkOver = GetInteractionType() == INTERACTION_NONE,
                 isBankOpen = IsBankOpen(), isBankHidden = rawget(PLAYER_INVENTORY, "GetBankInventoryType") ~= nil,
                 isPreviewing = Store.IsPreviewing(), waiting = Store.CountRequests("post"),
+                isLate = isLate, interaction = GetInteractionType(),
             })
-        end)
+        end
+        log:Later(1500, function() Look(false) end)
     end
 end
 
@@ -137,7 +144,8 @@ local SORT_VALUES = {
     time = function(item) return item.expiresAt end,
     price = function(item) return item.price end,
     unitPrice = function(item) return item.unitPrice end,
-    deal = function(item) return item.margin and -item.margin end,
+    stackCount = function(item) return item.stackCount end,
+    deal = function(item) return -(item.margin or 0) end,
 }
 local function IsSorted(items, search)
     local GetValue = SORT_VALUES[search.sort or "unitPrice"]
@@ -190,8 +198,8 @@ local function CheckResults()
             return item.quality >= (search.qualityMin or 0) and item.quality <= (search.qualityMax or 99)
         end),
         isDealRight = PassAll(items, function(item)
-            return not search.dealMin and not search.dealMax
-                or item.margin ~= nil and item.deal >= (search.dealMin or -9) and item.deal <= (search.dealMax or 9)
+            local deal = item.margin and item.deal or AT.DEAL_OKAY -- no price data counts as 0%
+            return deal >= (search.dealMin or -9) and deal <= (search.dealMax or 9)
         end),
     })
 end
@@ -301,8 +309,12 @@ local function WatchSell()
         local quantity, unitPrice, from = unpack(returned, 1, 3)
         local last, ours = Store.GetLastPrice(item.link), item.unitPrice
         log:Later(100, function()
+            local form = AdvancedTraderStorePageSell.panel.form
+            local isStillShown = not form:IsHidden() and form.picked.name:GetText() == item.name
             log:Count("picked", from .. (item.stackCount == 1 and " single" or ""), { item = item.name, from = from, quantity = quantity,
-                each = unitPrice, last = last, ours = ours, stack = item.stackCount, button = Store.Sell.GetListText() })
+                each = unitPrice, last = last, ours = ours, stack = item.stackCount, button = Store.Sell.GetListText(),
+                lines = #AT.GetSpreadTexts(item.link) + #AT.GetSourceTexts(item.link),
+                isRoom = isStillShown and Store.pageHeight >= 700, areDetailsShown = not form.details:IsHidden() })
         end)
     end })
     log:Watch(Store, "ListItem", { Before = function(guildId, item, quantity, unitPrice, times)
@@ -406,6 +418,15 @@ local function WatchPreview()
                 item = item.name, page = ofPage, isPreviewing = Store.IsPreviewing(), isAside = Store.IsWindowAside(),
                 isCamera = not IsInteractionUsingInteractCamera(), isWindowHidden = Store.window:IsHidden(),
             })
+        end)
+    end })
+    log:Watch(Store, "ToggleWindow", { After = function()
+        if not Store.IsPreviewing() then return end
+        local isAside = Store.IsWindowAside()
+        log:Later(300, function()
+            if not Store.IsPreviewing() or Store.IsWindowAside() ~= isAside then return end
+            log:Count("window aside", tostring(isAside), { isAside = isAside, isWindowHidden = Store.window:IsHidden(),
+                isHandleHidden = Store.handle:IsHidden(), isCamera = not IsInteractionUsingInteractCamera() })
         end)
     end })
     local wasPreviewing, wasAside = false, false

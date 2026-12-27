@@ -1,7 +1,8 @@
 -- Previewing items, like furniture and furnishing plans: beside the store window, with the game's own preview.
 --
--- The window, its lists and what's being offered stay as they are meanwhile; only the camera changes. Where the
--- window leaves too little room it's hidden until the preview ends.
+-- The window, its lists and what's being offered stay as they are meanwhile; only the camera changes. The window can
+-- be moved aside to see the whole item, leaving a button to bring it back. Where it leaves too little room that
+-- happens by itself.
 --
 -- PreviewItemLink was opened to addons for the items in a store. NOTE: only use it for items that can be had in the
 -- game, as those in a store or bag are, or it may be closed again.
@@ -66,13 +67,14 @@ local function CreateFragments()
     optionsFragment = ZO_ItemPreviewOptionsFragment:New(options)
 end
 
--- Where the preview goes: the side of the window with more room, or everything when that isn't enough.
+-- Where the preview goes: the side of the window with more room, or everything when that isn't enough or the window
+-- is aside.
 local function FindSpace()
     local screenWidth = GuiRoot:GetWidth()
     local left, right = Store.window:GetLeft(), Store.window:GetRight()
     local from, to = 0, left
     if screenWidth - right > left then from, to = right, screenWidth end
-    local isEnough = to - from >= ENOUGH_SPACE
+    local isEnough = to - from >= ENOUGH_SPACE and not isWindowAside
     if not isEnough then from, to = 0, screenWidth end
     center = (from + to) / 2
     options.paddingLeft, options.paddingRight = from, screenWidth - to
@@ -84,6 +86,23 @@ local function SetWindowAside(isAside)
     if isAside == isWindowAside then return end
     isWindowAside = isAside
     Store.window:SetHidden(isAside)
+    Store.handle:SetHidden(not isAside)
+end
+
+local function ApplySpace()
+    ITEM_PREVIEW_KEYBOARD:SetHorizontalPaddings(options.paddingLeft, options.paddingRight)
+    ITEM_PREVIEW_KEYBOARD:SetDynamicFramingConsumedSpace(options.dynamicFramingConsumedWidth, USED_HEIGHT)
+    targetFragment.UpdateTarget()
+end
+
+-- Moves the window out of the way of the preview, or back.
+function Store.ToggleWindow()
+    if not isPreviewing then return end
+    SetWindowAside(not isWindowAside)
+    ClearTooltip(InformationTooltip) -- the button's
+    FindSpace()
+    ApplySpace()
+    Store.OnPreviewChanged()
 end
 
 -- Escape ends the preview and not the store. The key of another menu, like the inventory's, still opens that.
@@ -124,6 +143,8 @@ function Store.EndPreview(isClosing)
     isPreviewing = false
     if isClosing then
         isWindowAside = false -- it's shown again when a store is opened
+        Store.handle:SetHidden(true)
+        Store.window.collapse.SetEnabled(false)
     else
         ITEM_PREVIEW_KEYBOARD:SetInteractionCameraPreviewEnabled(false, targetFragment, FRAME_PLAYER_ON_SCENE_HIDDEN_FRAGMENT,
             optionsFragment)
@@ -136,10 +157,7 @@ end
 
 -- After the window was dragged during a preview.
 function Store.PlacePreview()
-    if not isPreviewing or isWindowAside or not FindSpace() then return end
-    ITEM_PREVIEW_KEYBOARD:SetHorizontalPaddings(options.paddingLeft, options.paddingRight)
-    ITEM_PREVIEW_KEYBOARD:SetDynamicFramingConsumedSpace(options.dynamicFramingConsumedWidth, USED_HEIGHT)
-    targetFragment.UpdateTarget()
+    if isPreviewing and FindSpace() then ApplySpace() end
 end
 
 -- For the menu of a row.
