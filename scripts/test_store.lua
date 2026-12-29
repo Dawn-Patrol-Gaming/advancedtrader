@@ -463,6 +463,26 @@ Check("  part of a name", #Store.GetSellItems(BAG_BACKPACK, "bow"), 1)
 local function Offered(i) return string.format("%s %s %s", Store.GetStartingOffer(bag[i])) end
 Check("sell: last quantity and price", Offered(1), "20 4000 last")
 Check("  AdvancedTrader's price", (Offered(2):gsub("last", "ours")), "1 500 ours")
+do
+    local bow, sv = Game.items[5], AT.sv
+    local prices, name = sv.lastPrices["NA Megaserver"], Store.GetPriceName(bag[2].link)
+    local last = prices[name]
+    prices[name], bow.lowest, bow.highest = nil, 400, 620
+    local function Price(priceType, percent)
+        sv.listingPriceType, sv.listingPricePercent = priceType, percent
+        local _, price, from = Store.GetStartingOffer(bag[2])
+        return string.format("%s %s %s", price, from, tostring(Store.DescribeListingPrice()))
+    end
+    Check("suggested listing price: under the lowest", Price("lowest", -5), "380 ours 5% under lowest")
+    Check("  over the highest", Price("highest", 10), "682 ours 10% over highest")
+    Check("  under the average", Price("average", -10), "450 ours 10% under average")
+    Check("  a writ: per voucher", Store.GetListingPrice(Game.Link(7, 120000)), 900)
+    Check("  last price comes first", Offered(1), "20 4000 last")
+    Check("  the lowest itself", Price("lowest", 0), "400 ours lowest")
+    Check("  the item's own price stays", bag[2].unitPrice, 500)
+    Check("  as before by default", Price("average", 0), "500 ours nil")
+    prices[name], bow.lowest, bow.highest = last, nil, nil
+end
 Check("  vendor price, and one of a stack never listed", Offered(3), "1 21 vendor")
 do
     local odd, wasType = Game.items[9], Game.items[9].type
@@ -516,6 +536,12 @@ Check("  sliders", form.quantity.edit:GetText() .. " " .. form.unitPrice.edit:Ge
 Check("  what you get", form.profit:GetText(), "You get 13,623")
 Game.Click(form.ourPrice)
 Check("  AdvancedTrader's price", form.unitPrice.edit:GetText(), "4000")
+AT.sv.listingPricePercent = -5
+Game.Click(form.ourPrice)
+Check("  5% under it", form.unitPrice.edit:GetText() .. " " .. form.ourPrice.label:GetText(), "3800 Suggested: 3,800")
+Check("  and says so", form.priceNote:GetText() .. ", " .. form.compare:GetText(), "5% under average; suggested price, 5% below AdvancedTrader's price")
+AT.sv.listingPricePercent = 0
+Game.Click(form.ourPrice)
 Game.Type(form.quantity, "12")
 Check("sell: E lists it", Game.Press("UI_SHORTCUT_PRIMARY"))
 Check("  a part is split off first", Game.bags[BAG_BACKPACK][0].count, 38)

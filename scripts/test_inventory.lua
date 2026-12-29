@@ -144,6 +144,12 @@ Check("  no choice of price then", unitPrice.disabled(), true)
 onOff.setFunc(true)
 Check("  on again", Row(backpack, bagCache[0]), "EEEE33 160000")
 
+local basedOn, percent = options["Suggested listing price is based on"], options["Percent over or under it"]
+basedOn.setFunc("highest")
+percent.setFunc(-7)
+Check("settings: suggested listing price", basedOn.getFunc() .. " " .. percent.getFunc(), "highest -7")
+Check("  both over and under", percent.min < 0 and percent.max > 0, true)
+
 -- Other addons' tooltips ---------------------------------------------------------------------------
 local ttc = { EnableItemToolTipPricing = true, EnableToolTipStat = true }
 local hubAccount = { showListingsTooltip = false, showSalesTooltip = true, showInventoryPrice = "none" }

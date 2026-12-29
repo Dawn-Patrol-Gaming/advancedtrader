@@ -7,7 +7,7 @@ local log = AddonTestLog:New(AT.name, AT.version)
 local SETTINGS = { "showDealOnResults", "showProfit", "prefillListingPrice", "useStore", "storeSkipTraderDialog", "storeBankerTab",
     "storeSellBag", "storeWindowPosition", "storeConfirmBuy", "storeNotifyBuy", "storeNotifyCancel", "storeNotifyList",
     "showTooltipPrice", "showTooltipSpreads", "showTooltipSources", "hideOtherTooltips", "showInventoryPrice",
-    "inventoryPriceType", "downloadHistory" }
+    "inventoryPriceType", "downloadHistory", "listingPriceType", "listingPricePercent" }
 
 local scene = nil
 local page = nil -- "browse", "sell" or "listings"
@@ -308,6 +308,13 @@ local function WatchSell()
     log:Watch(Store, "GetStartingOffer", { After = function(returned, item)
         local quantity, unitPrice, from = unpack(returned, 1, 3)
         local last, ours = Store.GetLastPrice(item.link), item.unitPrice
+        local priceType, percent = AT.sv.listingPriceType, AT.sv.listingPricePercent
+        local base = AT.GetPriceOfType(item.link, priceType)
+        base = base and base / Store.GetUnitCount(item.link, 1)
+        if from == "ours" and (priceType ~= "average" or percent ~= 0) then
+            log:Count("adjusted price", priceType .. percent, { item = item.name, each = unitPrice, base = base,
+                priceType = priceType, percent = percent })
+        end
         if item.stackCount > 1 and not AT.sv.lastQuantities[GetWorldName()][Store.GetPriceName(item.link)] then
             log:Count("first quantity", item.name, { item = item.name, quantity = quantity, most = item.maxQuantity,
                 isBulk = Store.IsBulkItem(item.link) })
@@ -316,7 +323,7 @@ local function WatchSell()
             local form = AdvancedTraderStorePageSell.panel.form
             local isStillShown = not form:IsHidden() and form.picked.name:GetText() == item.name
             log:Count("picked", from .. (item.stackCount == 1 and " single" or ""), { item = item.name, from = from, quantity = quantity,
-                each = unitPrice, last = last, ours = ours, stack = item.stackCount, button = Store.Sell.GetListText(),
+                each = unitPrice, last = last, ours = ours, base = base, percent = percent, stack = item.stackCount, button = Store.Sell.GetListText(),
                 lines = #AT.GetSpreadTexts(item.link) + #AT.GetSourceTexts(item.link),
                 isRoom = isStillShown and Store.pageHeight >= 700, areDetailsShown = not form.details:IsHidden() })
         end)

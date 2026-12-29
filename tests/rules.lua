@@ -11,6 +11,12 @@ local function Every(session, kind, IsWanted, IsGood, Describe)
     return true, string.format("%d seen", #found)
 end
 
+-- Whether a suggested listing price is as far over or under its base as set. Logs from before 2026-12-29 have no base.
+local function IsSuggestedPrice(d)
+    if not d.base then return d.each == d.ours end
+    return math.abs(d.each - d.base * (1 + d.percent / 100)) <= 0.011
+end
+
 -- true when everything was seen at least once, else nil.
 local function Seen(session, kind, wanted)
     for _, IsWanted in ipairs(wanted) do
@@ -168,7 +174,11 @@ return { name = "AdvancedTrader", tests = {
         return Every(session, "picked", function(d) return d.from == "last" end, function(d) return d.each == d.last end)
     end },
     { id = "F2", what = "Starts with AdvancedTrader's price when never listed", Check = function(session)
-        return Every(session, "picked", function(d) return d.from == "ours" end, function(d) return d.each == d.ours and d.last == nil end)
+        return Every(session, "picked", function(d) return d.from == "ours" end, function(d) return IsSuggestedPrice(d) and d.last == nil end)
+    end },
+    { id = "F9", what = "Suggested price some percent over or under the lowest, average or highest", Check = function(session)
+        return Every(session, "adjusted price", nil, IsSuggestedPrice,
+            function(d) return string.format("%s: %s, but %d%% on %s", d.item, d.each, d.percent, d.base) end)
     end },
     { id = "F4", what = "Lists a part of a stack from the backpack", Check = Listing(function(d) return d.from == "backpack" and d.isPart end) },
     { id = "F5", what = "Lists from the craft bag", Check = Listing(function(d) return d.from == "craft bag" end) },

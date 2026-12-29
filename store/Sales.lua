@@ -48,6 +48,22 @@ function Store.GetOurUnitPrice(itemLink)
     return price and AT.RoundPrice(price / Store.GetUnitCount(itemLink, 1)) or nil
 end
 
+-- What to list it for: the lowest, average or highest price, some percent over or under, as chosen in the settings.
+-- Each, or per voucher.
+function Store.GetListingPrice(itemLink)
+    local price = AT.GetPriceOfType(itemLink, AT.sv.listingPriceType)
+    if not price then return nil end
+    price = price * (1 + AT.sv.listingPricePercent / 100) / Store.GetUnitCount(itemLink, 1)
+    return math.max(AT.RoundPrice(price), 0.01)
+end
+
+-- "5% under lowest", "highest", or nil for the average itself.
+function Store.DescribeListingPrice()
+    local priceType, percent = AT.sv.listingPriceType, AT.sv.listingPricePercent
+    if percent == 0 then return priceType ~= "average" and priceType or nil end
+    return string.format("%d%% %s %s", math.abs(percent), percent > 0 and "over" or "under", priceType)
+end
+
 -- What people buy many of at once, besides crafting materials.
 local BULK_TYPES = {
     [ITEMTYPE_FOOD] = true, [ITEMTYPE_DRINK] = true, [ITEMTYPE_POTION] = true, [ITEMTYPE_POISON] = true,
@@ -68,7 +84,7 @@ function Store.GetStartingOffer(item)
     quantity = zo_clamp(quantity, 1, item.maxQuantity)
     local last = Store.GetLastPrice(item.link)
     if last then return quantity, last, "last" end
-    local ours = AT.sv.prefillListingPrice and Store.GetOurUnitPrice(item.link)
+    local ours = AT.sv.prefillListingPrice and Store.GetListingPrice(item.link)
     if ours then return quantity, ours, "ours" end
     local vendorPrice = GetItemLinkValue(item.link, false) * 3 / Store.GetUnitCount(item.link, 1)
     return quantity, AT.RoundPrice(vendorPrice), "vendor"

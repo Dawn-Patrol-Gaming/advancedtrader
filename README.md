@@ -5,7 +5,7 @@ window, with prices from **Tamriel Trade Centre** and **ESO-Hub**:
 
 - **Guild store window** (`store/`) with pages for buying, selling and your listings: filters for price,
   price each, level, quality, category, deal and what you don't know yet; saved and recent searches;
-  your last price and quantity for every item; several listings from one stack, say ten of 20. At a banker
+  your last price and quantity for every item; a suggested price, if you like some percent over or under; several listings from one stack, say ten of 20. At a banker
   it also lists straight from your bank. A click shows furniture, furnishing plans and other items in the
   game's preview, and the window stays as it was. It is used while AwesomeGuildStore is off.
 - **Deal rating** on guild trader search results: margin (or profit) against AdvancedTrader's price,

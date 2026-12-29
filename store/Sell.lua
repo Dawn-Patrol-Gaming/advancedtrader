@@ -110,6 +110,12 @@ local function ShowDetails(itemLink)
     form.details.caption:SetText(Store.GetVoucherCount(itemLink) and "Prices for the whole writ" or "Prices for one")
 end
 
+-- "Suggested price, 14,883 sales", or "5% under lowest; suggested price": there's room for one line.
+local function DescribeSuggested(itemLink)
+    local basis, choice = AT.DescribePrice(itemLink), Store.DescribeListingPrice()
+    return basis and choice and choice .. "; " .. basis:match("^[^,]+") or basis
+end
+
 -- The number of items a stack counts for and what one costs is shown in three ways that follow each other:
 -- price each, total and the sliders. source: the one being changed by hand.
 local function UpdateForm(source)
@@ -133,12 +139,12 @@ local function UpdateForm(source)
     UpdateTimes(source)
     ShowDetails(item.link)
 
-    local last, ours = Store.GetLastPrice(item.link), item.unitPrice
+    local last, ours, suggested = Store.GetLastPrice(item.link), item.unitPrice, Store.GetListingPrice(item.link)
     form.lastPrice.SetEnabled(last ~= nil)
     form.lastPrice.label:SetText(last and "Last: " .. Widgets.FormatUnitPrice(last) or "Never listed")
-    form.ourPrice.SetEnabled(ours ~= nil)
-    form.ourPrice.label:SetText(ours and "Suggested: " .. Widgets.FormatUnitPrice(ours) or "No price known")
-    local note = offer.from == "ours" and AT.DescribePrice(item.link) or PRICE_NOTES[offer.from]
+    form.ourPrice.SetEnabled(suggested ~= nil)
+    form.ourPrice.label:SetText(suggested and "Suggested: " .. Widgets.FormatUnitPrice(suggested) or "No price known")
+    local note = offer.from == "ours" and DescribeSuggested(item.link) or PRICE_NOTES[offer.from]
     form.priceNote:SetText(note and note:gsub("^%l", string.upper) or "")
 
     local difference = ours and ours > 0 and zo_round((offer.unitPrice / ours - 1) * 100)
@@ -442,9 +448,9 @@ local function SetUpForm()
 
     Widgets.SetUpButton(form.lastPrice, function() SetUnitPrice(Store.GetLastPrice(offer.item.link), nil, "last") end)
     Widgets.AddTooltip(form.lastPrice, "Use the price you last asked")
-    Widgets.SetUpButton(form.ourPrice, function() SetUnitPrice(offer.item.unitPrice, nil, "ours") end)
+    Widgets.SetUpButton(form.ourPrice, function() SetUnitPrice(Store.GetListingPrice(offer.item.link), nil, "ours") end)
     Widgets.AddTooltip(form.ourPrice, function()
-        local basis = offer and AT.DescribePrice(offer.item.link)
+        local basis = offer and DescribeSuggested(offer.item.link)
         return basis and "Use AdvancedTrader's price: " .. basis or nil
     end)
     Widgets.SetUpButton(form.list, Sell.List)

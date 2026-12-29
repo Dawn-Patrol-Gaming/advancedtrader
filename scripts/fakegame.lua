@@ -1188,6 +1188,7 @@ function Game.Login(saved, options)
     dofile("AdvancedTrader.lua")
     local AT = AdvancedTrader
     AT.GetReferencePrice = function(link) local item = Game.Item(link) return item.price, 100, "suggested" end
+    AT.GetPriceOfType = function(link, priceType) local item = Game.Item(link) return item[priceType] or item.price end
     AT.DescribePrice = function() return "suggested price, 100 sales" end
     -- As many lines as there can be.
     AT.GetSpreadTexts = function(link)

@@ -199,7 +199,9 @@ Store.ShowPage("sell")
 Settle()
 local sell = AdvancedTraderStorePageSell
 Game.Click(Row(sell.items, "Odd Thing"))
+AT.sv.listingPriceType, AT.sv.listingPricePercent = "lowest", -5
 Game.Click(Row(sell.items, "Dreugh Wax"))
+AT.sv.listingPriceType, AT.sv.listingPricePercent = "average", 0
 Game.Type(sell.panel.form.quantity, "10")
 Game.Type(sell.panel.form.times, "3")
 Check("play: three listings asked for", Game.Press("UI_SHORTCUT_PRIMARY"))
@@ -266,7 +268,7 @@ end
 local ids, text = Report("log")
 if arg[1] == "show" then print(text) end
 for _, id in ipairs({ "S0", "B1", "B3", "L1", "L2", "L5", "C1", "C3", "C7", "D2", "D4", "E1", "E2", "F4", "G2", "K2", "M1", "M3", "M7", "F7",
-    "F8", "N2", "A1", "A4", "T2", "F2", "N4" }) do
+    "F8", "F9", "N2", "A1", "A4", "T2", "F2", "N4" }) do
     Check("report: " .. id .. " passed", ids[id], "PASSED")
 end
 for _, id in ipairs({ "H1", "H2", "L2b", "M6", "N3", "K5", "F5" }) do Check("report: " .. id .. " not seen", ids[id], "NOT SE") end
@@ -298,6 +300,7 @@ Spoil("window not back", "M7", "window aside", function(d) return not d.isAside 
 Spoil("price details missing", "F7", "picked", function(d) return (d.lines or 0) > 0 and d.isRoom end, "areDetailsShown", false)
 Spoil("a style page starting as a stack", "F8", "first quantity", function(d) return not d.isBulk end, "quantity", 3)
 Spoil("a material starting at 1", "F8", "first quantity", function(d) return d.isBulk end, "quantity", 1)
+Spoil("not the percentage that was set", "F9", "adjusted price", Any, "percent", 5)
 Spoil("conversation not over", "B3", "closed", Any, "isTalkOver", false)
 Spoil("tooltip over the window", "L2", "tooltip", Any, "side", "over")
 Spoil("bank open at the reload", "L5", "reload", Any, "isBankOpen", true)
