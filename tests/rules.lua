@@ -177,6 +177,10 @@ return { name = "AdvancedTrader", tests = {
         return Every(session, "picked", function(d) return (d.lines or 0) > 0 and d.isRoom end,
             function(d) return d.areDetailsShown end, function(d) return d.item end)
     end, look = "The same numbers as on the item's tooltip; nothing cut off" },
+    { id = "F8", what = "A stack never listed before starts at 1, or whole if bought in bulk", Check = function(session)
+        return Every(session, "first quantity", nil, function(d) return d.quantity == (d.isBulk and d.most or 1) end,
+            function(d) return string.format("%s started at %d", d.item, d.quantity) end)
+    end, look = "Potions, food, materials and the like start whole; style pages, recipes, furniture and so on at 1" },
     { id = "N2", what = "Several listings from one stack", Check = Listing(function(d) return d.asked > 1 and d.from ~= "bank" end),
         look = "The sliders and fields of the form follow each other (F3, N1)" },
     { id = "N3", what = "Several listings from the bank", Check = Listing(function(d) return d.asked > 1 and d.from == "bank" end) },

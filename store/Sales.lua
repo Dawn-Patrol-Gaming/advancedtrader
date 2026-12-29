@@ -48,10 +48,23 @@ function Store.GetOurUnitPrice(itemLink)
     return price and AT.RoundPrice(price / Store.GetUnitCount(itemLink, 1)) or nil
 end
 
+-- What people buy many of at once, besides crafting materials.
+local BULK_TYPES = {
+    [ITEMTYPE_FOOD] = true, [ITEMTYPE_DRINK] = true, [ITEMTYPE_POTION] = true, [ITEMTYPE_POISON] = true,
+    [ITEMTYPE_SOUL_GEM] = true, [ITEMTYPE_LURE] = true, [ITEMTYPE_FISH] = true, [ITEMTYPE_SIEGE] = true,
+    [ITEMTYPE_AVA_REPAIR] = true, [ITEMTYPE_TOOL] = true,
+}
+
+-- Crafting materials are whatever goes into the craft bag.
+function Store.IsBulkItem(itemLink)
+    return CanItemLinkBeVirtual(itemLink) or BULK_TYPES[GetItemLinkItemType(itemLink)] == true
+end
+
 -- What a new listing starts with: quantity, price each, and where the price is from ("last", "ours" or
--- "vendor").
+-- "vendor"). An item that was never listed starts with one, or with the whole stack if it's bought in bulk.
 function Store.GetStartingOffer(item)
-    local quantity = GetRemembered("lastQuantities")[Store.GetPriceName(item.link)] or item.maxQuantity
+    local quantity = GetRemembered("lastQuantities")[Store.GetPriceName(item.link)]
+        or Store.IsBulkItem(item.link) and item.maxQuantity or 1
     quantity = zo_clamp(quantity, 1, item.maxQuantity)
     local last = Store.GetLastPrice(item.link)
     if last then return quantity, last, "last" end

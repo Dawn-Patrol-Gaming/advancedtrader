@@ -190,6 +190,8 @@ begin
     // A new number whenever the questions change, so that the addon knows when to start over.
     Words := string.Join(' ', AContent.Market.Wanted);
     Builder.Append('    wantedId = ').Append(THashBobJenkins.GetHashValue(Words) and MaxInt).Append(','#10);
+    // All open questions, these included, for /atitems.
+    Builder.Append('    wantedOpen = ').Append(AContent.Market.Open).Append(','#10);
     Builder.Append('    wanted = {'#10);
     First := 0;
     while First < Length(AContent.Market.Wanted) do

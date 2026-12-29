@@ -266,7 +266,7 @@ end
 local ids, text = Report("log")
 if arg[1] == "show" then print(text) end
 for _, id in ipairs({ "S0", "B1", "B3", "L1", "L2", "L5", "C1", "C3", "C7", "D2", "D4", "E1", "E2", "F4", "G2", "K2", "M1", "M3", "M7", "F7",
-    "N2", "A1", "A4", "T2", "F2", "N4" }) do
+    "F8", "N2", "A1", "A4", "T2", "F2", "N4" }) do
     Check("report: " .. id .. " passed", ids[id], "PASSED")
 end
 for _, id in ipairs({ "H1", "H2", "L2b", "M6", "N3", "K5", "F5" }) do Check("report: " .. id .. " not seen", ids[id], "NOT SE") end
@@ -296,6 +296,8 @@ Spoil("more gone than listed", "N2", "listed", function(d) return d.asked == 3 e
 Spoil("the bank's window shown", "K2", "bank visit", Any, "bankShown", true)
 Spoil("window not back", "M7", "window aside", function(d) return not d.isAside end, "isWindowHidden", true)
 Spoil("price details missing", "F7", "picked", function(d) return (d.lines or 0) > 0 and d.isRoom end, "areDetailsShown", false)
+Spoil("a style page starting as a stack", "F8", "first quantity", function(d) return not d.isBulk end, "quantity", 3)
+Spoil("a material starting at 1", "F8", "first quantity", function(d) return d.isBulk end, "quantity", 1)
 Spoil("conversation not over", "B3", "closed", Any, "isTalkOver", false)
 Spoil("tooltip over the window", "L2", "tooltip", Any, "side", "over")
 Spoil("bank open at the reload", "L5", "reload", Any, "isBankOpen", true)

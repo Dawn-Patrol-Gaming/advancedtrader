@@ -463,7 +463,26 @@ Check("  part of a name", #Store.GetSellItems(BAG_BACKPACK, "bow"), 1)
 local function Offered(i) return string.format("%s %s %s", Store.GetStartingOffer(bag[i])) end
 Check("sell: last quantity and price", Offered(1), "20 4000 last")
 Check("  AdvancedTrader's price", (Offered(2):gsub("last", "ours")), "1 500 ours")
-Check("  vendor price", Offered(3), "3 21 vendor")
+Check("  vendor price, and one of a stack never listed", Offered(3), "1 21 vendor")
+do
+    local odd, wasType = Game.items[9], Game.items[9].type
+    local function Starts(...)
+        local quantities = {}
+        for i, itemType in ipairs({ ... }) do
+            odd.type = itemType
+            quantities[i] = (Store.GetStartingOffer(bag[3]))
+        end
+        return table.concat(quantities, " ")
+    end
+    Check("  never listed: the whole stack of what's bought in bulk", Starts(ITEMTYPE_STYLE_MATERIAL, ITEMTYPE_FOOD, ITEMTYPE_DRINK,
+        ITEMTYPE_POTION, ITEMTYPE_POISON, ITEMTYPE_SOUL_GEM), "3 3 3 3 3 3")
+    Check("  never listed: one of anything else", Starts(ITEMTYPE_RACIAL_STYLE_MOTIF, ITEMTYPE_RECIPE, ITEMTYPE_FURNISHING,
+        ITEMTYPE_CONTAINER, ITEMTYPE_TROPHY), "1 1 1 1 1")
+    odd.type = wasType
+    AT.sv.lastQuantities["NA Megaserver"]["9"] = 2
+    Check("  listed before: as many as last time", (Store.GetStartingOffer(bag[3])), 2)
+    AT.sv.lastQuantities["NA Megaserver"]["9"] = nil
+end
 Check("  a writ per voucher", Offered(4), "1 1000 ours")
 Check("  and its total", Store.GetTotal(bag[4].link, 1, 1000), 12000)
 

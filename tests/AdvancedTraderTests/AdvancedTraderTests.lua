@@ -308,6 +308,10 @@ local function WatchSell()
     log:Watch(Store, "GetStartingOffer", { After = function(returned, item)
         local quantity, unitPrice, from = unpack(returned, 1, 3)
         local last, ours = Store.GetLastPrice(item.link), item.unitPrice
+        if item.stackCount > 1 and not AT.sv.lastQuantities[GetWorldName()][Store.GetPriceName(item.link)] then
+            log:Count("first quantity", item.name, { item = item.name, quantity = quantity, most = item.maxQuantity,
+                isBulk = Store.IsBulkItem(item.link) })
+        end
         log:Later(100, function()
             local form = AdvancedTraderStorePageSell.panel.form
             local isStillShown = not form:IsHidden() and form.picked.name:GetText() == item.name

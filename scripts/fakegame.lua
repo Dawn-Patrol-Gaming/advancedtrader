@@ -143,6 +143,7 @@ local function Item(link) return Game.items[tonumber(link:match("item:(%d+)"))] 
 Game.Item = Item
 function GetItemLinkItemId(link) return tonumber(link:match("item:(%d+)")) end
 function GetItemLinkItemType(link) return Item(link).type or ITEMTYPE_STYLE_MATERIAL, 0 end
+function CanItemLinkBeVirtual(link) return GetItemLinkItemType(link) == ITEMTYPE_STYLE_MATERIAL end
 function GetItemLinkRequiredLevel(link) return Item(link).level or 0 end
 function GetItemLinkRequiredChampionPoints(link) return Item(link).cp or 0 end
 function GetItemLinkTraitInfo(link) return Item(link).trait or ITEM_TRAIT_TYPE_NONE, "" end

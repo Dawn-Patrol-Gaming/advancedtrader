@@ -470,6 +470,7 @@ begin
     Text := BuildPriceFile(Content);
     Check('subtypes at level 1, writs left out', Text.Contains('subtypes = "3 30"'), Copy(Text, 1, 200));
     Check('questions in the file', Text.Contains(#10'"900:30:1 501:363:50",'#10), Copy(Text, 1, 300));
+    Check('  with the number of all open ones', Text.Contains(#10'    wantedOpen = ' + IntToStr(Market.Open) + ','#10), Copy(Text, 1, 300));
     Check('item in the file', Text.Contains(#10'p["900:30:1"]="Pg1000-900-1100s9Ga1000s9|s1000-900-1100c9"'#10));
 
     Market := BuildMarket(Guild, Hub, nil, Facts);

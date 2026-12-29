@@ -39,10 +39,21 @@ EVENT_MANAGER = {
     UnregisterForUpdate = function() tick = nil end,
 }
 
+SLASH_COMMANDS = {}
+function ZO_CommaDelimitNumber(number) return (tostring(number):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")) end
+local printed = {}
+-- What /atitems says, in one text.
+local function Command()
+    printed = {}
+    SLASH_COMMANDS["/atitems"]("")
+    return table.concat(printed, " | ")
+end
+
 local sv = { itemFacts = {}, itemFactsDone = 0, itemFactsFor = 0 }
 local function Login(ticks)
     asked, onActivated, tick = {}, nil, nil
-    AdvancedTrader = { name = "AdvancedTrader", sv = sv }
+    AdvancedTrader = { name = "AdvancedTrader", sv = sv,
+        Print = function(text, ...) printed[#printed + 1] = string.format(text, ...) end }
     assert(loadfile("Price.lua"))()
     assert(loadfile("Items.lua"))()
     AdvancedTrader.InitializeItems()
@@ -57,6 +68,7 @@ end
 
 Login(5)
 Check("no file from the client: nothing happens", #sv.itemFacts, 0)
+Check("  /atitems says so", Command(), "No file from the AdvancedTrader client, so no item names are looked up.")
 
 AdvancedTraderData = { format = 3, region = "NA", wantedId = 7, items = {}, writs = {}, subtypes = "", wanted = {
     "71198:30:1 500:363:50 300:4:1", "54339:308:50:0:0:0:0:0:0:66309 w119694:5:1:28:194:4:48:16:26:78000",
@@ -71,23 +83,34 @@ Check("item link", asked[1], "|H1:item:71198:30:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:
 Check("potion link", asked[4], "|H1:item:54339:308:50:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:66309|h|h")
 Check("writ link", asked[5], "|H1:item:119694:5:1:0:0:0:28:194:4:48:16:26:0:0:0:0:0:0:0:0:78000|h|h")
 Check("  has as many numbers as a real one", select(2, asked[5]:match("item:([%d:]+)"):gsub("%d+", "")), 21)
+Check("/atitems without a total from an older client", Command(),
+    "Item names: 7 of 7 asked this session are answered (all answered).")
 Login(100)
 Check("next login, same questions: nothing asked again", #asked, 0)
+Check("  /atitems: done", Command(), "Item names: 7 of 7 asked this session are answered (all answered).")
 Check("  answers stay for the client", #sv.itemFacts, 1)
 
 -- Many questions, over two sessions
 local words = {}
 for i = 1, 1000 do words[i] = i + 1000 .. ":30:1" end
 AdvancedTraderData.wantedId, AdvancedTraderData.wanted = 8, { table.concat(words, " ", 1, 500), table.concat(words, " ", 501) }
+AdvancedTraderData.wantedOpen = 31250
 inCombat = true
 Login(3)
 Check("new questions: old answers are dropped", #sv.itemFacts, 0)
 Check("nothing is asked in combat", #asked, 0)
+Check("  /atitems: paused", Command(), "Item names: 0 of 1,000 asked this session are answered (paused in combat). | " ..
+    "About 31,250 left in all. The client reads the answers and asks the next ones after a /reloadui or logout.")
 inCombat = false
 Login(4)
 local first = sv.itemFactsDone
 Check("a few per tick", first > 0 and first < 200, true)
+Check("  /atitems: under way", Command(), string.format("Item names: %d of 1,000 asked this session are answered (being answered). | " ..
+    "About %s left in all. The client reads the answers and asks the next ones after a /reloadui or logout.",
+    first, ZO_CommaDelimitNumber(31250 - first)))
 Login(1000)
+Check("  /atitems: this session's done", Command(), "Item names: 1,000 of 1,000 asked this session are answered (all answered). | " ..
+    "About 30,250 left in all. The client reads the answers and asks the next ones after a /reloadui or logout.")
 Check("goes on where it stopped", #asked, 1000 - first)
 Check("all done", sv.itemFactsDone, 1000)
 local longest, answers = 0, 0
@@ -102,6 +125,7 @@ language = "de"
 AdvancedTraderData.wantedId = 9
 Login(10)
 Check("other languages: nothing asked", #asked, 0)
+Check("  /atitems says why", Command(), "Item names are only looked up while the game is in English.")
 language, world = "en", "EU Megaserver"
 sv.itemFacts = { "kept" }
 Login(10)
