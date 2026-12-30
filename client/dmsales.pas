@@ -9,9 +9,6 @@ interface
 uses
   System.SysUtils, System.Classes, Data.DB, MemDS, DBAccess, Uni, Trader.GuildSales;
 
-const
-  MOST_ITEMS = 1000; // shown on the Items page; the list has tens of thousands
-
 type
   TDataModuleSales = class(TDataModule)
     UniConnection: TUniConnection;
@@ -59,7 +56,7 @@ type
     function Totals(const AFilter: TSalesFilter): TSalesTotals;
     // Adds the name and, as the object, the id of every guild with sales, in the order of the game's guild menu.
     procedure ListGuilds(AItems: TStrings);
-    // The first MOST_ITEMS items whose names have all the words of ASearch.
+    // The items whose names have all the words of ASearch.
     procedure ShowItems(const ASearch: string; AOnlyUnnamed: Boolean; const ASortField: string; ADescending: Boolean);
     // How many items match, and how many of them the game has still to name.
     procedure CountItems(const ASearch: string; AOnlyUnnamed: Boolean; out AItems, AWaiting: Integer);
@@ -83,6 +80,8 @@ begin
   UniConnection.Close;
   UniConnection.Database := AFileName;
   UniConnection.Open;
+  // Both pages show whole lists, tens of thousands of rows. SQLite sorts that many with files on the disk, which takes five times as long.
+  UniConnection.ExecSQL('PRAGMA temp_store = MEMORY');
 end;
 
 const
@@ -249,7 +248,6 @@ begin
     UniQueryItems.MacroByName('words').Value := SearchCondition(ASearch, ITEM_TEXT);
     UniQueryItems.MacroByName('order').Value := Order + ', n.name COLLATE NOCASE, n.item_key';
     UniQueryItems.ParamByName('only_unnamed').AsInteger := Ord(AOnlyUnnamed);
-    UniQueryItems.ParamByName('most').AsInteger := MOST_ITEMS;
     UniQueryItems.Open;
   finally
     UniQueryItems.EnableControls;

@@ -629,8 +629,6 @@ begin
 
   FSalesData.CountItems(EditItemSearch.Text, CheckBoxOnlyUnnamed.Checked, Count, Waiting);
   PanelItemsTotal.Caption := Format('Items: %.0n', [Count + 0.0]);
-  if Count > MOST_ITEMS then
-    PanelItemsTotal.Caption := PanelItemsTotal.Caption + Format(', the first %.0n are shown', [MOST_ITEMS + 0.0]);
   if Waiting > 0 then
     PanelItemsTotal.Caption := PanelItemsTotal.Caption +
       Format('.   Waiting for a name: %.0n. The addon asks the game for them after the next login or /reloadui.', [Waiting + 0.0]);

@@ -126,8 +126,7 @@ object DataModuleSales: TDataModuleSales
       'FROM items n'
       'WHERE (:only_unnamed = 0 OR n.name_state <> 1)'
       'AND &words'
-      'ORDER BY &order'
-      'LIMIT :most')
+      'ORDER BY &order')
     ReadOnly = True
     SpecificOptions.Strings = (
       'SQLite.FetchAll=True')

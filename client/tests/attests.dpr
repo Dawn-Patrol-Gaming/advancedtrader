@@ -718,6 +718,14 @@ begin
     Data.OpenDatabase(FileName);
     CheckNumber('  all there after opening again', Data.StoreItems(Facts, nil), 0);
     CheckNumber('    number', Data.ItemCount, 6);
+    Data.UniConnection.ExecSQL('INSERT INTO items (item_key, item_id, name, quality, level, special_type, item_type, trait, armor_weight, ' +
+      'name_state, sales, last_sold, first_seen) WITH RECURSIVE n(i) AS (SELECT 1000 UNION ALL SELECT i + 1 FROM n WHERE i < 5999) ' +
+      'SELECT ''many:'' || i, i, ''Many '' || i, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0 FROM n');
+    Page.ShowItems('many', False, 'item_id', False);
+    CheckNumber('  a long list is shown whole', Page.UniQueryItems.RecordCount, 5000);
+    Page.UniQueryItems.Last;
+    CheckText('    to its end', Page.FieldListName.DisplayText, 'Many 5999');
+    Data.UniConnection.ExecSQL('DELETE FROM items WHERE item_key LIKE ''many:%''');
 
     // Export: what the page shows, in its order.
     Data.UniConnection.ExecSQL('UPDATE items SET name = ''Röugh, "Red" Maple'' WHERE item_key = ''4:30:1''');
