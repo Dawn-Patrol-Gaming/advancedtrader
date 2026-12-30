@@ -31,15 +31,9 @@ local function SetPrice(sellTab, price)
     sellTab:SetUnitPrice(price)
 end
 
-local function GetLastPrices()
-    local world = GetWorldName()
-    AT.sv.lastPrices[world] = AT.sv.lastPrices[world] or {}
-    return AT.sv.lastPrices[world]
-end
-
 -- Both lists end up with every item. AwesomeGuildStore's price wins: it's the one updated on listing.
 local function SyncLastPrices(sellTab)
-    local theirs, ours = sellTab.lastSoldPricePerUnit, GetLastPrices()
+    local theirs, ours = sellTab.lastSoldPricePerUnit, AT.GetForThisServer("lastPrices")
     if not theirs then return end
     for item, price in pairs(theirs) do
         ours[item] = price

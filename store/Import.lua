@@ -300,7 +300,7 @@ function Store.ImportFromAwesomeGuildStore()
     local all = AwesomeGuildStore_Data
     local theirs = type(all) == "table" and all[GetWorldName() .. GetDisplayName()]
     if type(theirs) ~= "table" then return 0, 0 end
-    local sv, world = AT.sv, GetWorldName()
+    local sv = AT.sv
 
     local searches = 0
     local manager = type(theirs.searchManager) == "table" and theirs.searchManager.searches
@@ -311,10 +311,8 @@ function Store.ImportFromAwesomeGuildStore()
         end
     end
 
-    sv.lastPrices[world] = sv.lastPrices[world] or {}
-    sv.lastQuantities[world] = sv.lastQuantities[world] or {}
-    local prices = ImportNumbers(theirs.lastSoldPricePerUnit, sv.lastPrices[world])
-    ImportNumbers(theirs.lastSoldStackCount, sv.lastQuantities[world])
+    local prices = ImportNumbers(theirs.lastSoldPricePerUnit, AT.GetForThisServer("lastPrices"))
+    ImportNumbers(theirs.lastSoldStackCount, AT.GetForThisServer("lastQuantities"))
 
     if not sv.storeSettingsImported then
         for name, ours in pairs(SETTINGS) do

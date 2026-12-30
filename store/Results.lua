@@ -37,29 +37,35 @@ local function GetOrderKey(search)
     return field .. (ascending and "+" or "-")
 end
 
-local function MakeItem(index, guildId, guildName, now)
+-- A listing in the store, someone else's or your own.
+function Store.MakeListedItem(link, guildId, icon, name, quality, stackCount, price, timeRemaining, uniqueId)
+    local deal, margin, profit = AT.GetDealInformation(link, price, stackCount)
+    return {
+        id = Id64ToString(uniqueId), uniqueId = uniqueId, link = link,
+        name = zo_strformat(SI_TOOLTIP_ITEM_NAME, name), icon = icon, quality = quality, stackCount = stackCount,
+        price = price, unitPrice = price / Store.GetUnitCount(link, stackCount),
+        expiresAt = GetTimeStamp() + timeRemaining, guildId = guildId,
+        deal = deal, margin = margin, profit = profit,
+    }
+end
+
+local function ReadResult(index, guildId, guildName)
     local icon, name, quality, stackCount, seller, timeRemaining, price, currencyType, uniqueId =
         GetTradingHouseSearchResultItemInfo(index)
     if name == "" or stackCount == 0 then return nil end -- bought or gone since
     if currencyType ~= CURT_MONEY then return nil end
     local link = GetTradingHouseSearchResultItemLink(index, LINK_STYLE_DEFAULT)
-    local deal, margin, profit = AT.GetDealInformation(link, price, stackCount)
-    return {
-        id = Id64ToString(uniqueId), uniqueId = uniqueId, link = link,
-        name = zo_strformat(SI_TOOLTIP_ITEM_NAME, name), icon = icon, quality = quality, stackCount = stackCount,
-        seller = seller, price = price, unitPrice = price / Store.GetUnitCount(link, stackCount),
-        expiresAt = now + timeRemaining, guildId = guildId, guildName = guildName,
-        deal = deal, margin = margin, profit = profit,
-    }
+    local item = Store.MakeListedItem(link, guildId, icon, name, quality, stackCount, price, timeRemaining, uniqueId)
+    item.seller, item.guildName = seller, guildName
+    return item
 end
 
 local function StorePage(request)
     local count, page, hasMore = GetTradingHouseSearchResultsInfo()
     local entry = GetPages(request.guildId, request.search, true)
-    local now = GetTimeStamp()
     local _, guildName = GetCurrentTradingHouseGuildDetails()
     for i = 1, count do
-        local item = MakeItem(i, request.guildId, guildName, now)
+        local item = ReadResult(i, request.guildId, guildName)
         if item then
             local known = entry.byId[item.id]
             if not known then
@@ -163,18 +169,19 @@ local GetSortValue = {
     deal = function(item) return -(item.margin or 0) end,
 }
 
-local function MakeComparison(search)
-    local GetValue = GetSortValue[search.sort] or GetSortValue.unitPrice
-    local descending = search.descending
+-- For table.sort: by GetValue(item), and by ComesFirst(a, b) where that's the same.
+function Store.MakeComparison(GetValue, descending, ComesFirst)
     return function(a, b)
         local valueA, valueB = GetValue(a), GetValue(b)
-        if valueA ~= valueB then
-            if descending then return valueA > valueB end
-            return valueA < valueB
-        end
-        if a.price ~= b.price then return a.price < b.price end
-        return a.id < b.id
+        if valueA == valueB then return ComesFirst(a, b) end
+        if descending then return valueA > valueB end
+        return valueA < valueB
     end
+end
+
+local function IsCheaper(a, b)
+    if a.price ~= b.price then return a.price < b.price end
+    return a.id < b.id
 end
 
 -- What to show for a search: the items that pass it in its order, and
@@ -194,7 +201,8 @@ function Store.GetResults(guildId, search)
             if Store.PassesLocalFilters(search, item) then results.items[#results.items + 1] = item end
         end
     end
-    table.sort(results.items, MakeComparison(search))
+    table.sort(results.items, Store.MakeComparison(GetSortValue[search.sort] or GetSortValue.unitPrice, search.descending,
+        IsCheaper))
     local order = entry.orders[GetOrderKey(search)]
     results.started = entry.complete or order ~= nil
     results.hasMore = not entry.complete and (not order or order.hasMore)

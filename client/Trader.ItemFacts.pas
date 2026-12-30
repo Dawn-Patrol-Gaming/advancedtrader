@@ -67,6 +67,8 @@ function IsWrit(const ANumbers: TKeyNumbers): Boolean;
 function IsAlchemyWrit(const ANumbers: TKeyNumbers): Boolean;
 // Writs that want the same thing made, apart from set, trait and style, have the same question.
 function WritQuestion(const ANumbers: TKeyNumbers): string;
+// What a writ pays; rounded as the game does it, a half down.
+function WritVouchers(const ANumbers: TKeyNumbers): Integer;
 
 implementation
 
@@ -123,6 +125,11 @@ begin
   Result := Format('%s:%u:%u:%u', [BaseKey(ANumbers), ANumbers[3], ANumbers[4], ANumbers[5]]);
   if IsAlchemyWrit(ANumbers) then
     Result := Result + ':' + UIntToStr(ANumbers[6]);
+end;
+
+function WritVouchers(const ANumbers: TKeyNumbers): Integer;
+begin
+  Result := (ANumbers[High(ANumbers)] + 4999) div 10000;
 end;
 
 { TItemFacts }

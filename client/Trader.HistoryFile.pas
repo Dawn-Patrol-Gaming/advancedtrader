@@ -21,7 +21,7 @@ unit Trader.HistoryFile;
 interface
 
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections;
+  System.SysUtils;
 
 const
   HISTORY_FILE_VERSION = 5;
@@ -99,6 +99,7 @@ type
     function ReadText: string;
     function ReadItem(out AItemId: Cardinal): string;
     function ReadAccount(out ANumber: Int64): string;
+    function ReadRanges(ACategory: THistoryCategory): TArray<THistoryRange>;
     procedure ReadCategory(ACategory: THistoryCategory);
     procedure ReadSale(var ASale: TSaleRecord);
     procedure ReadGuildEvent(var AEvent: TGuildEvent);
@@ -138,7 +139,7 @@ function ParseHistoryFileName(const AFileName: string; out AServer: string; out 
 implementation
 
 uses
-  System.IOUtils;
+  System.IOUtils, Trader.LuaText;
 
 const
   WRIT_NUMBERS = 6;
@@ -277,35 +278,43 @@ begin
   end; // case AEvent.Category of
 end;
 
-procedure THistoryFile.ReadCategory(ACategory: THistoryCategory);
+function THistoryFile.ReadRanges(ACategory: THistoryCategory): TArray<THistoryRange>;
 const
   RANGE_SIZE = 33;
+var
+  Count: Int64;
+  I: Integer;
+begin
+  Count := ReadNumber(4);
+  if Count * RANGE_SIZE > Length(FData) - FPos then
+    raise EHistoryFormat.CreateFmt('%s: %d ranges do not fit in the file', [CATEGORY_NAMES[ACategory], Count]);
+  SetLength(Result, Count);
+  for I := 0 to High(Result) do
+  begin
+    Result[I].NewestTime := ReadNumber(8);
+    Result[I].OldestTime := ReadNumber(8);
+    Result[I].NewestId := ReadNumber(8);
+    Result[I].OldestId := ReadNumber(8);
+    Result[I].Flag := ReadNumber(1);
+  end; // for I := 0 to High(Result) do
+end;
+
+procedure THistoryFile.ReadCategory(ACategory: THistoryCategory);
+const
   SMALLEST_EVENT = 18;
   EARLIEST_TIME = 1388534400; // 2014-01-01; the game was released that year
   LATEST_TIME = 4102444800; // 2100-01-01
 var
-  Range: THistoryRange;
+  Ranges: TArray<THistoryRange>;
   Sales: TArray<TSaleRecord>;
   Events: TArray<TGuildEvent>;
-  EventId, EventTime, RangeCount, EventCount: Int64;
+  EventId, EventTime, EventCount: Int64;
   I, Found: Integer;
 begin
-  RangeCount := ReadNumber(4);
-  if RangeCount * RANGE_SIZE > Length(FData) - FPos then
-    raise EHistoryFormat.CreateFmt('%s: %d ranges do not fit in the file', [CATEGORY_NAMES[ACategory], RangeCount]);
-  FSummary[ACategory].Ranges := RangeCount;
+  Ranges := ReadRanges(ACategory);
+  FSummary[ACategory].Ranges := Length(Ranges);
   if ACategory = hcTrader then
-    SetLength(FRanges, RangeCount);
-  for I := 0 to RangeCount - 1 do
-  begin
-    Range.NewestTime := ReadNumber(8);
-    Range.OldestTime := ReadNumber(8);
-    Range.NewestId := ReadNumber(8);
-    Range.OldestId := ReadNumber(8);
-    Range.Flag := ReadNumber(1);
-    if ACategory = hcTrader then
-      FRanges[I] := Range;
-  end; // for I := 0 to RangeCount - 1 do
+    FRanges := Ranges;
 
   FSummary[ACategory].Visible := ReadNumber(4);
   FSummary[ACategory].Hidden := ReadNumber(4);
@@ -388,23 +397,11 @@ begin
 end;
 
 procedure THistoryFile.LoadFromFile(const AFileName: string);
-var
-  Stream: TFileStream;
-  Data: TBytes;
 begin
   if not ParseHistoryFileName(AFileName, FServer, FGuildId) then
     raise EHistoryFormat.CreateFmt('%s is not named like a guild history file', [TPath.GetFileName(AFileName)]);
 
-  // Deny nothing: the game must always be able to replace its file.
-  Stream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
-  try
-    SetLength(Data, Stream.Size);
-    if Length(Data) > 0 then
-      Stream.ReadBuffer(Data[0], Length(Data));
-  finally
-    Stream.Free;
-  end;
-  LoadFromBytes(Data);
+  LoadFromBytes(LoadSharedFile(AFileName));
 end;
 
 function THistoryFile.CountSalesOutsideRanges: Integer;

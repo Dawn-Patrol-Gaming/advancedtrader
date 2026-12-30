@@ -48,8 +48,10 @@ local LEARNABLE = {
     ["TradeMaterial" .. CRAFTING_TYPE_ENCHANTING] = true,
 }
 
-Store.DEAL_NAMES = {
-    [0] = "Overpriced", [1] = "Okay", [2] = "Reasonable", [3] = "Good", [4] = "Great", [5] = "Buy it!",
+-- What's chosen from a dropdown whose choices depend on the category. kind: the end of the game's key for them.
+local CHOICE_FIELDS = {
+    { field = "trait", kind = "Traits", label = "Trait" },
+    { field = "enchantment", kind = "Enchantments", label = "Enchantment" },
 }
 
 function Store.NewSearch()
@@ -161,7 +163,9 @@ function Store.GetFeatureChoices(featureKey)
     return choices
 end
 
-local function FindChoice(featureKey, value)
+-- The chosen trait or enchantment as its place in the category's list, and that list; nil when it isn't in there.
+local function FindChoice(search, choice)
+    local value, featureKey = search[choice.field], Store.GetFeatureKey(search.category, choice.kind)
     local params = featureKey and ZO_TRADING_HOUSE_DROPDOWN_FEATURE_PARAMS[featureKey]
     if not params or value == nil then return nil end
     for i = 1, params:GetNumChoices() do
@@ -193,9 +197,8 @@ function Store.CleanSearch(search)
     local params = Store.GetCategory(search.category)
     if not params then return end
     if search.subcategory and not params:GetSubcategoryIndexForKey(search.subcategory) then search.subcategory = nil end
-    if not FindChoice(Store.GetFeatureKey(search.category, "Traits"), search.trait) then search.trait = nil end
-    if not FindChoice(Store.GetFeatureKey(search.category, "Enchantments"), search.enchantment) then
-        search.enchantment = nil
+    for _, choice in ipairs(CHOICE_FIELDS) do
+        if not FindChoice(search, choice) then search[choice.field] = nil end
     end
     if not Store.GetFeatureKey(search.category, "LevelRange") then
         search.levelMin, search.levelMax, search.levelChampion = nil, nil, nil
@@ -214,13 +217,11 @@ function Store.GetSearchProblems(search)
     if search.subcategory and not params:GetSubcategoryIndexForKey(search.subcategory) then
         problems[#problems + 1] = "the game has no type " .. tostring(search.subcategory) .. " in this category"
     end
-    if search.trait ~= nil and not FindChoice(Store.GetFeatureKey(search.category, "Traits"), search.trait) then
-        problems[#problems + 1] = "trait " .. tostring(search.trait) .. " can't be searched for in this category"
-    end
-    if search.enchantment ~= nil
-        and not FindChoice(Store.GetFeatureKey(search.category, "Enchantments"), search.enchantment) then
-        problems[#problems + 1] = "enchantment " .. tostring(search.enchantment)
-            .. " can't be searched for in this category"
+    for _, choice in ipairs(CHOICE_FIELDS) do
+        if search[choice.field] ~= nil and not FindChoice(search, choice) then
+            problems[#problems + 1] = string.format("%s %s can't be searched for in this category", choice.field,
+                tostring(search[choice.field]))
+        end
     end
     if not CanShowUnknown(search.category, search.unknown) then
         problems[#problems + 1] = "there's nothing like that to learn or collect in this category"
@@ -247,11 +248,6 @@ end
 
 function serverFilters:SetShouldShowGuildSpecificItems() end
 
-local function ApplyChoice(featureKey, value)
-    local index, params = FindChoice(featureKey, value)
-    if index then params:GetApplyToSearchCallback()(serverFilters, params:GetChoiceValue(index)) end
-end
-
 -- nameHashes: the item names that match the text, from the game's name search.
 function Store.ApplyToServer(search, nameHashes)
     ClearAllTradingHouseSearchTerms()
@@ -260,8 +256,10 @@ function Store.ApplyToServer(search, nameHashes)
     local index = params:GetSubcategoryIndexForKey(search.subcategory or ALL_SUBCATEGORIES)
     params:GetApplyToSearchCallback()(serverFilters, index and params:GetSubcategoryValue(index))
 
-    ApplyChoice(Store.GetFeatureKey(search.category, "Traits"), search.trait)
-    ApplyChoice(Store.GetFeatureKey(search.category, "Enchantments"), search.enchantment)
+    for _, choice in ipairs(CHOICE_FIELDS) do
+        local place, choices = FindChoice(search, choice)
+        if place then choices:GetApplyToSearchCallback()(serverFilters, choices:GetChoiceValue(place)) end
+    end
     local levelKey = Store.GetFeatureKey(search.category, "LevelRange")
     if levelKey and (search.levelMin or search.levelMax) then
         ZO_TRADING_HOUSE_LEVELRANGE_FEATURE_CALLBACKS[levelKey](serverFilters, search.levelMin, search.levelMax,
@@ -376,10 +374,10 @@ function Store.DescribeSearch(search)
             Add("Category", params:GetFormattedName(), true)
         end
     end
-    local index, choices = FindChoice(Store.GetFeatureKey(search.category, "Traits"), search.trait)
-    if index then Add("Trait", choices:GetChoiceDisplayName(index), true) end
-    index, choices = FindChoice(Store.GetFeatureKey(search.category, "Enchantments"), search.enchantment)
-    if index then Add("Enchantment", choices:GetChoiceDisplayName(index), true) end
+    for _, choice in ipairs(CHOICE_FIELDS) do
+        local place, choices = FindChoice(search, choice)
+        if place then Add(choice.label, choices:GetChoiceDisplayName(place), true) end
+    end
     if search.levelMin or search.levelMax then
         Add("Level", RangeText(search.levelMin, search.levelMax, function(level)
             return (search.levelChampion and "CP " or "") .. level
@@ -395,7 +393,7 @@ function Store.DescribeSearch(search)
         Add("Price each", RangeText(search.unitPriceMin, search.unitPriceMax, AT.FormatGold))
     end
     if search.dealMin or search.dealMax then
-        Add("Deal", RangeText(search.dealMin, search.dealMax, function(deal) return Store.DEAL_NAMES[deal] end), true)
+        Add("Deal", RangeText(search.dealMin, search.dealMax, function(deal) return AT.DEAL_LEVELS[deal].name end), true)
     end
     for _, choice in ipairs(UNKNOWN_CHOICES) do
         if choice.value and choice.value == search.unknown then Add("Show", choice.name, true) end

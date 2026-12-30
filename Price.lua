@@ -324,8 +324,7 @@ function AT.GetSourceTexts(itemLink)
     for _, source in ipairs(sources) do
         local text
         if source.low then
-            local low, high = AT.FormatGold(source.low), AT.FormatGold(source.high)
-            text = low == high and low or low .. " to " .. high
+            text = AT.FormatRange(source.low, source.high)
         elseif source.sale then
             text = AT.FormatGold(source.sale) .. " (sales average)"
         elseif source.asking then
@@ -352,4 +351,10 @@ function AT.FormatGold(value)
     local rounded = zo_round(value)
     if rounded < 1 and value > 0 then return "<1" end
     return ZO_CommaDelimitNumber(rounded)
+end
+
+-- "640 to 800", or one number when both ends look the same.
+function AT.FormatRange(low, high)
+    low, high = AT.FormatGold(low), AT.FormatGold(high)
+    return low == high and low or low .. " to " .. high
 end

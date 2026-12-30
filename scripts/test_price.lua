@@ -16,7 +16,8 @@ RIGHT, LEFT, TOPRIGHT, DL_OVERLAY, EVENT_CLOSE_TRADING_HOUSE = 1, 2, 3, 4, 5
 
 local ttc, hub = {}, {}
 local function LoadPrices(withTTC, withHub)
-    AdvancedTrader = { name = "AdvancedTrader", sv = { prefillListingPrice = true, lastPrices = {} } }
+    assert(loadfile("AdvancedTrader.lua"))()
+    AdvancedTrader.sv = { prefillListingPrice = true, lastPrices = {} }
     TamrielTradeCentrePrice = withTTC and { GetPriceInfo = function(_, link) return ttc[link] end } or nil
     LibEsoHubPrices = withHub and { GetItemPriceData = function(link) return hub[link] end } or nil
     assert(loadfile("Price.lua"))()

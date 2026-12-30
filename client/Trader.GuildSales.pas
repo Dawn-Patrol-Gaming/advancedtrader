@@ -83,7 +83,7 @@ begin
     Result := Format('Sealed writ %u (no name yet)', [Numbers[0]]);
   if AFacts.Writs.TryGetValue(WritQuestion(Numbers), Wanted) and (Wanted <> '') then
     Result := Result + ': ' + Wanted;
-  Vouchers := (Numbers[High(Numbers)] + 4999) div 10000; // rounds as the game does, a half down
+  Vouchers := WritVouchers(Numbers);
   if Vouchers = 1 then
     Result := Result + ', 1 voucher'
   else

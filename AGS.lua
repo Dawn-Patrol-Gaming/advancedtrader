@@ -9,16 +9,13 @@ local AT = AdvancedTrader
 
 local SUPPORTED_AGS_API = 4
 local DEAL_PERCENT_SORT_ORDER = 100
-local ICON_PATH = "AdvancedTrader/images/deal/%s_%%s.dds"
 
-local DEAL_STEPS = {
-    { id = 1, label = "Overpriced", icon = string.format(ICON_PATH, "overpriced") },
-    { id = 2, label = "Okay", icon = string.format(ICON_PATH, "normal") },
-    { id = 3, label = "Reasonable", icon = string.format(ICON_PATH, "magic") },
-    { id = 4, label = "Good", icon = string.format(ICON_PATH, "arcane") },
-    { id = 5, label = "Great", icon = string.format(ICON_PATH, "artifact") },
-    { id = 6, label = "Buy it!", icon = string.format(ICON_PATH, "legendary") },
-}
+-- The filter's steps count from 1, so each is the deal level + 1.
+local DEAL_STEPS = {}
+for deal = AT.DEAL_OVERPRICED, AT.DEAL_BUYIT do
+    local level = AT.DEAL_LEVELS[deal]
+    DEAL_STEPS[deal + 1] = { id = deal + 1, label = level.name, icon = level.icon }
+end
 
 local function GetResultDeal(result)
     local itemLink = GetTradingHouseSearchResultItemLink(result.itemUniqueId)
@@ -43,20 +40,13 @@ local function CreateDealFilterClass(AGS)
             max = #DEAL_STEPS,
             steps = DEAL_STEPS,
         })
-        local dealById = {}
-        for i = 1, #self.config.steps do
-            local step = self.config.steps[i]
-            dealById[step.id] = step
-        end
-        self.dealById = dealById
     end
 
     function DealFilter:CanFilter(subcategory)
         return true
     end
 
-    -- Filter steps are deal level + 1. Results without a price are hidden while the filter is in
-    -- use, as Master Merchant's filter did.
+    -- Results without a price are hidden while the filter is in use, as Master Merchant's filter did.
     function DealFilter:FilterLocalResult(result)
         local deal = GetResultDeal(result)
         if deal == AT.DEAL_DONT_SHOW then return false end
@@ -68,7 +58,7 @@ local function CreateDealFilterClass(AGS)
         if min ~= self.config.min or max ~= self.config.max then
             local out = {}
             for id = min, max do
-                out[#out + 1] = self.dealById[id].label
+                out[#out + 1] = DEAL_STEPS[id].label
             end
             return table.concat(out, ", ")
         end

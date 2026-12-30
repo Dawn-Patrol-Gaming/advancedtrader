@@ -101,18 +101,17 @@ end;
 
 function SortExpression(const AField: string): string;
 const
-  EXPRESSIONS: array [0 .. 14, 0 .. 1] of string = (('sold_at', 's.sale_time'), ('item_name', 'n.name COLLATE NOCASE'), ('quality_name', 'n.quality'),
+  EXPRESSIONS: array [0 .. 15, 0 .. 1] of string = (('sold_at', 's.sale_time'), ('item_name', 'n.name COLLATE NOCASE'), ('quality_name', 'n.quality'),
     ('quantity', 's.quantity'), ('price', 's.price'), ('per_unit', '1.0 * s.price / max(s.quantity, 1)'), ('received', 's.own * s.price'),
     ('guild_name', 'g.name COLLATE NOCASE'), ('seller', 's.seller COLLATE NOCASE'), ('buyer', 's.buyer COLLATE NOCASE'),
-    ('item_id', 'n.item_id'), ('level_name', 'n.level'), ('sales', 'n.sales'), ('last_sold_at', 'n.last_sold'), ('first_seen_at', 'n.first_seen'));
+    ('item_id', 'n.item_id'), ('level_name', 'n.level'), ('sales', 'n.sales'), ('last_sold_at', 'n.last_sold'), ('first_seen_at', 'n.first_seen'),
+    ('state_name', 'n.name_state'));
 var
   I: Integer;
 begin
   for I := Low(EXPRESSIONS) to High(EXPRESSIONS) do
     if SameText(EXPRESSIONS[I, 0], AField) then
       Exit(EXPRESSIONS[I, 1]);
-  if SameText(AField, 'state_name') then
-    Exit('n.name_state');
   raise Exception.Create('This page cannot be sorted by ' + AField);
 end;
 

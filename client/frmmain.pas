@@ -12,6 +12,14 @@ uses
   Vcl.ExtCtrls, Vcl.Menus, Vcl.Grids, Vcl.DBGrids, Data.DB, options_comp, Trader.Log, Trader.Worker, Trader.SiteClients, dmsales;
 
 type
+  // The column a grid is sorted by.
+  TGridSort = record
+    Field: string;
+    Descending: Boolean;
+    // Columns in AAscending start at A, everything else at the largest or newest; a second click turns the order around.
+    procedure TitleClicked(const AField: string; const AAscending: array of string);
+  end;
+
   TFormMain = class(TForm)
     PageControl: TPageControl;
     TabSheetLog: TTabSheet;
@@ -91,11 +99,10 @@ type
     FShownGuilds: string;
     FSalesData: TDataModuleSales;
     FSalesVersion: Integer; // of the sales shown
-    FSortField: string;
-    FSortDescending: Boolean;
+    FSalesSort: TGridSort;
     FItemsVersion: Integer; // of the items shown
-    FItemSortField: string;
-    FItemSortDescending: Boolean;
+    FItemsSort: TGridSort;
+    procedure SetDefault(const AOption: string; AValue: Boolean);
     procedure LoadOptions;
     function SiteTriggers: TSiteTriggers;
     procedure StartWorker;
@@ -104,6 +111,8 @@ type
     procedure ShowLines(const ALines: TArray<string>);
     procedure WriteLogFile(const ALines: TArray<string>);
     procedure ShowStatus;
+    // Whether the page with this grid is on the screen and the worker has something new for it. AShown is the version the page shows.
+    function HasNewVersion(AGrid: TDBGrid; var AShown: Integer): Boolean;
     procedure TakeSales;
     procedure FillSaleGuilds;
     procedure ShowSales;
@@ -208,6 +217,15 @@ begin
   inherited WndProc(Message);
 end;
 
+// For an option that has never been saved: at the first start, and for the ones added in a later version.
+procedure TFormMain.SetDefault(const AOption: string; AValue: Boolean);
+begin
+  if Options.OptionExists(AOption) then
+    Exit;
+  Options.OptionByName(AOption).AsBoolean := AValue;
+  Options.SaveToRegistry;
+end;
+
 procedure TFormMain.LoadOptions;
 begin
   Options.RegistryKey := APP_OPTIONS_KEY;
@@ -217,25 +235,17 @@ begin
   InitializeApp(Options, EmptyStr, APP_OPTIONS_KEY);
   Options.LoadFromRegistry;
 
-  if not Options.OptionExists('CloseToTray') then // first start
+  SetDefault('CloseToTray', True);
+  SetDefault('LogToFile', True);
+  SetDefault('Verbose', False);
+  SetDefault('StartWithWindows', False);
+  SetDefault('UpdateSites', True);
+  SetDefault('UpdateSitesAtGameStart', True);
+  if not Options.OptionExists('EsoFolder') then
   begin
-    Options.OptionByName('CloseToTray').AsBoolean := True;
-    Options.OptionByName('LogToFile').AsBoolean := True;
-    Options.OptionByName('Verbose').AsBoolean := False;
-    Options.OptionByName('StartWithWindows').AsBoolean := False;
     Options.OptionByName('EsoFolder').AsString := EmptyStr;
     Options.SaveToRegistry;
-  end; // if not Options.OptionExists('CloseToTray') then
-  if not Options.OptionExists('UpdateSites') then // added later
-  begin
-    Options.OptionByName('UpdateSites').AsBoolean := True;
-    Options.SaveToRegistry;
-  end; // if not Options.OptionExists('UpdateSites') then
-  if not Options.OptionExists('UpdateSitesAtGameStart') then // added later
-  begin
-    Options.OptionByName('UpdateSitesAtGameStart').AsBoolean := True;
-    Options.SaveToRegistry;
-  end; // if not Options.OptionExists('UpdateSitesAtGameStart') then
+  end; // if not Options.OptionExists('EsoFolder') then
   DisplayOptions(TabSheetOptions, Options);
 end;
 
@@ -277,10 +287,10 @@ begin
   FSalesData := TDataModuleSales.Create(Self);
   DataSourceSales.DataSet := FSalesData.UniQuerySales;
   DataSourceItems.DataSet := FSalesData.UniQueryItems;
-  FSortField := 'sold_at';
-  FSortDescending := True;
-  FItemSortField := 'sales';
-  FItemSortDescending := True;
+  FSalesSort.Field := 'sold_at';
+  FSalesSort.Descending := True;
+  FItemsSort.Field := 'sales';
+  FItemsSort.Descending := True;
   TrayIcon.Icon := Application.Icon;
   TrayIcon.Visible := True;
   FLog.Info('AdvancedTrader client started');
@@ -364,21 +374,15 @@ end;
 procedure TFormMain.ShowLines(const ALines: TArray<string>);
 var
   Kept: TStringList;
-  I, First: Integer;
 begin
   if MemoLog.Lines.Count + Length(ALines) > MAX_LOG_LINES then
   begin
     // Deleting lines one by one from a memo this long takes seconds; build the shortened text instead.
     Kept := TStringList.Create;
     try
-      Kept.Assign(MemoLog.Lines);
+      Kept.Text := MemoLog.Text;
       Kept.AddStrings(ALines);
-      First := Kept.Count - KEEP_LOG_LINES;
-      for I := 0 to KEEP_LOG_LINES - 1 do
-        Kept.Exchange(I, First + I);
-      while Kept.Count > KEEP_LOG_LINES do
-        Kept.Delete(Kept.Count - 1);
-      MemoLog.Text := Kept.Text;
+      MemoLog.Text := string.Join(sLineBreak, Copy(Kept.ToStringArray, Kept.Count - KEEP_LOG_LINES, KEEP_LOG_LINES)) + sLineBreak;
     finally
       Kept.Free;
     end;
@@ -462,7 +466,16 @@ begin
   end;
 end;
 
-procedure ShowSortArrow(AGrid: TDBGrid; const ASortField: string; ADescending: Boolean);
+procedure TGridSort.TitleClicked(const AField: string; const AAscending: array of string);
+begin
+  if AField = Field then
+    Descending := not Descending
+  else
+    Descending := not MatchText(AField, AAscending);
+  Field := AField;
+end;
+
+procedure ShowSortArrow(AGrid: TDBGrid; const ASort: TGridSort);
 const
   ARROWS: array[Boolean] of string = (' '#$25B2, ' '#$25BC);
 var
@@ -473,22 +486,27 @@ begin
   begin
     Column := AGrid.Columns[I];
     Column.Title.Caption := Column.Title.Caption.TrimRight([' ', #$25B2, #$25BC]);
-    if Column.FieldName = ASortField then
-      Column.Title.Caption := Column.Title.Caption + ARROWS[ADescending];
+    if Column.FieldName = ASort.Field then
+      Column.Title.Caption := Column.Title.Caption + ARROWS[ASort.Descending];
   end; // for I := 0 to AGrid.Columns.Count - 1 do
 end;
 
-// Only while the page is on the screen; it catches up when it is opened.
-procedure TFormMain.TakeSales;
+// A page that is not on the screen catches up when it is opened.
+function TFormMain.HasNewVersion(AGrid: TDBGrid; var AShown: Integer): Boolean;
 var
   Version: Integer;
 begin
-  if (not Assigned(FWorker)) or (not DBGridSales.Showing) then
-    Exit;
+  if (not Assigned(FWorker)) or (not AGrid.Showing) then
+    Exit(False);
   Version := FWorker.Status.SalesVersion;
-  if Version = FSalesVersion then
+  Result := Version <> AShown;
+  AShown := Version; // before reading, so that an error is reported once and not with every timer event
+end;
+
+procedure TFormMain.TakeSales;
+begin
+  if not HasNewVersion(DBGridSales, FSalesVersion) then
     Exit;
-  FSalesVersion := Version; // before reading, so that an error is reported once and not with every timer event
   FSalesData.OpenDatabase(DatabaseFile);
   FillSaleGuilds;
   ShowSales;
@@ -525,8 +543,8 @@ begin
   Filter.GuildId := NativeInt(ComboBoxGuild.Items.Objects[ComboBoxGuild.ItemIndex]);
   Filter.OnlyOwn := CheckBoxOnlyOwn.Checked;
   Filter.Search := EditSearch.Text;
-  FSalesData.ShowSales(Filter, FSortField, FSortDescending);
-  ShowSortArrow(DBGridSales, FSortField, FSortDescending);
+  FSalesData.ShowSales(Filter, FSalesSort.Field, FSalesSort.Descending);
+  ShowSortArrow(DBGridSales, FSalesSort);
   FitGrid(DBGridSales);
 
   Totals := FSalesData.Totals(Filter);
@@ -585,28 +603,16 @@ begin
     FitGrid(DBGridSales);
 end;
 
-// Names start at A, everything else at the largest or newest; a second click turns the order around.
 procedure TFormMain.DBGridSalesTitleClick(Column: TColumn);
 begin
-  if Column.FieldName = FSortField then
-    FSortDescending := not FSortDescending
-  else
-    FSortDescending := not MatchText(Column.FieldName, ['item_name', 'guild_name', 'seller', 'buyer']);
-  FSortField := Column.FieldName;
+  FSalesSort.TitleClicked(Column.FieldName, ['item_name', 'guild_name', 'seller', 'buyer']);
   ShowSales;
 end;
 
-// Like TakeSales, for the Items page.
 procedure TFormMain.TakeItems;
-var
-  Version: Integer;
 begin
-  if (not Assigned(FWorker)) or (not DBGridItems.Showing) then
+  if not HasNewVersion(DBGridItems, FItemsVersion) then
     Exit;
-  Version := FWorker.Status.SalesVersion;
-  if Version = FItemsVersion then
-    Exit;
-  FItemsVersion := Version;
   FSalesData.OpenDatabase(DatabaseFile);
   ShowItems;
 end;
@@ -617,8 +623,8 @@ var
 begin
   if FItemsVersion = 0 then
     Exit; // the database is not ready
-  FSalesData.ShowItems(EditItemSearch.Text, CheckBoxOnlyUnnamed.Checked, FItemSortField, FItemSortDescending);
-  ShowSortArrow(DBGridItems, FItemSortField, FItemSortDescending);
+  FSalesData.ShowItems(EditItemSearch.Text, CheckBoxOnlyUnnamed.Checked, FItemsSort.Field, FItemsSort.Descending);
+  ShowSortArrow(DBGridItems, FItemsSort);
   FitGrid(DBGridItems);
 
   FSalesData.CountItems(EditItemSearch.Text, CheckBoxOnlyUnnamed.Checked, Count, Waiting);
@@ -643,11 +649,7 @@ end;
 
 procedure TFormMain.DBGridItemsTitleClick(Column: TColumn);
 begin
-  if Column.FieldName = FItemSortField then
-    FItemSortDescending := not FItemSortDescending
-  else
-    FItemSortDescending := not MatchText(Column.FieldName, ['item_name', 'item_id', 'state_name']);
-  FItemSortField := Column.FieldName;
+  FItemsSort.TitleClicked(Column.FieldName, ['item_name', 'item_id', 'state_name']);
   ShowItems;
 end;
 

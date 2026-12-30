@@ -44,6 +44,15 @@ type
     function Encode(ASource: Char): string;
   end;
 
+  // The numbers of one item as a site gives them; 0 for what it does not say.
+  TSiteNumbers = record
+    SuggestedLow, SuggestedHigh: Double;
+    Sale, SaleLow, SaleHigh: Double; // average, lowest and highest
+    Asking, AskingLow, AskingHigh: Double;
+    Sales, Listings: Integer;
+    function Price: TSourcePrice;
+  end;
+
   TEsoHubPrices = class
   private
     FPrices: TDictionary<string, TSourcePrice>;
@@ -256,6 +265,15 @@ begin
   Result := Result + COUNT_LETTERS[CountIsSales] + IntToStr(Count);
 end;
 
+{ TSiteNumbers }
+
+function TSiteNumbers.Price: TSourcePrice;
+begin
+  Result := TSourcePrice.Build(SuggestedLow, SuggestedHigh, Sale, Sales, Asking, Listings);
+  Result.Sold := TPriceSpread.Build(Sale, SaleLow, SaleHigh, Sales);
+  Result.Asked := TPriceSpread.Build(Asking, AskingLow, AskingHigh, Listings);
+end;
+
 { TEsoHubPrices }
 
 constructor TEsoHubPrices.Create;
@@ -275,21 +293,12 @@ function ParseEsoHubPrice(const AText: string): TSourcePrice;
 var
   Part, Name: string;
   Colon: Integer;
-  Value, SaleLow, SaleHigh, AskingLow, AskingHigh, Sale, Asking, SaleMin, SaleMax, AskingMin, AskingMax: Double;
-  Sales, Listings: Integer;
+  Value, ListingsLow, ListingsHigh: Double;
+  Numbers: TSiteNumbers;
 begin
-  SaleMin := 0;
-  SaleMax := 0;
-  AskingMin := 0;
-  AskingMax := 0;
-  SaleLow := 0;
-  SaleHigh := 0;
-  AskingLow := 0;
-  AskingHigh := 0;
-  Sale := 0;
-  Asking := 0;
-  Sales := 0;
-  Listings := 0;
+  Numbers := Default(TSiteNumbers);
+  ListingsLow := 0;
+  ListingsHigh := 0;
   for Part in AText.Split([',']) do
   begin
     Colon := Pos(':', Part);
@@ -297,40 +306,38 @@ begin
       raise ELuaText.CreateFmt('Not understood: "%s"', [AText]);
     Name := Copy(Part, 1, Colon - 1);
     if Name = 'slsl' then
-      SaleLow := Value
+      Numbers.SuggestedLow := Value
     else if Name = 'slsm' then
-      SaleHigh := Value
+      Numbers.SuggestedHigh := Value
     else if Name = 'sl' then
-      AskingLow := Value
+      ListingsLow := Value
     else if Name = 'sm' then
-      AskingHigh := Value
+      ListingsHigh := Value
     else if Name = 'sla' then
-      Sale := Value
-    else if Name = 'a' then
-      Asking := Value
+      Numbers.Sale := Value
     else if Name = 'sll' then
-      SaleMin := Value
+      Numbers.SaleLow := Value
     else if Name = 'slm' then
-      SaleMax := Value
+      Numbers.SaleHigh := Value
+    else if Name = 'a' then
+      Numbers.Asking := Value
     else if Name = 'l' then
-      AskingMin := Value
+      Numbers.AskingLow := Value
     else if Name = 'm' then
-      AskingMax := Value
+      Numbers.AskingHigh := Value
     else if Name = 'sltl' then
-      Sales := Trunc(Value)
+      Numbers.Sales := Trunc(Value)
     else if Name = 'tl' then
-      Listings := Trunc(Value);
+      Numbers.Listings := Trunc(Value);
   end; // for Part in AText.Split([',']) do
 
   // The range from sales comes first. The one from listings is still closer to real sales than the sale average, for items that only have that one.
-  if (SaleLow <= 0) and (SaleHigh <= 0) then
+  if (Numbers.SuggestedLow <= 0) and (Numbers.SuggestedHigh <= 0) then
   begin
-    SaleLow := AskingLow;
-    SaleHigh := AskingHigh;
-  end; // if (SaleLow <= 0) and (SaleHigh <= 0) then
-  Result := TSourcePrice.Build(SaleLow, SaleHigh, Sale, Sales, Asking, Listings);
-  Result.Sold := TPriceSpread.Build(Sale, SaleMin, SaleMax, Sales);
-  Result.Asked := TPriceSpread.Build(Asking, AskingMin, AskingMax, Listings);
+    Numbers.SuggestedLow := ListingsLow;
+    Numbers.SuggestedHigh := ListingsHigh;
+  end; // if (Numbers.SuggestedLow <= 0) and (Numbers.SuggestedHigh <= 0) then
+  Result := Numbers.Price;
 end;
 
 procedure TEsoHubPrices.LoadFromBytes(const AData: TBytes);
@@ -421,17 +428,10 @@ end;
 procedure TTtcPrices.ReadNode(AReader: TLuaReader; const APath: string);
 var
   Key: string;
-  Value, Suggested, Sale, Asking, AskingMin, AskingMax: Double;
-  Sales, Listings: Integer;
-  Price: TSourcePrice;
+  Value: Double;
+  Numbers: TSiteNumbers;
 begin
-  AskingMin := 0;
-  AskingMax := 0;
-  Suggested := 0;
-  Sale := 0;
-  Asking := 0;
-  Sales := 0;
-  Listings := 0;
+  Numbers := Default(TSiteNumbers);
   AReader.Need('{');
   while not AReader.Take('}') do
   begin
@@ -448,19 +448,22 @@ begin
       Value := AReader.ReadNumber;
       // TTC reads both the long and the short names.
       if (Key = 'A') or (Key = 'Avg') then
-        Asking := Value
+        Numbers.Asking := Value
       else if (Key = 'N') or (Key = 'Min') then
-        AskingMin := Value
+        Numbers.AskingLow := Value
       else if (Key = 'X') or (Key = 'Max') then
-        AskingMax := Value
+        Numbers.AskingHigh := Value
       else if (Key = 'S') or (Key = 'SuggestedPrice') then
-        Suggested := Value
+      begin
+        Numbers.SuggestedLow := Value;
+        Numbers.SuggestedHigh := Value * TTC_RANGE;
+      end // else if (Key = 'S') or (Key = 'SuggestedPrice') then
       else if (Key = 'SA') or (Key = 'SaleAvg') then
-        Sale := Value
+        Numbers.Sale := Value
       else if (Key = 'SE') or (Key = 'SaleEntryCount') then
-        Sales := Trunc(Value)
+        Numbers.Sales := Trunc(Value)
       else if (Key = 'EC') or (Key = 'EntryCount') then
-        Listings := Trunc(Value);
+        Numbers.Listings := Trunc(Value);
     end; // else if AReader.NextIs('{') then
     if not AReader.Take(',') then
     begin
@@ -469,13 +472,8 @@ begin
     end; // if not AReader.Take(',') then
   end; // while not AReader.Take('}') do
   // TTC itself ignores an entry without an average asking price.
-  if Asking > 0 then
-  begin
-    Price := TSourcePrice.Build(Suggested, Suggested * TTC_RANGE, Sale, Sales, Asking, Listings);
-    Price.Sold := TPriceSpread.Build(Sale, 0, 0, Sales);
-    Price.Asked := TPriceSpread.Build(Asking, AskingMin, AskingMax, Listings);
-    AddPrice(APath, Price);
-  end; // if Asking > 0 then
+  if Numbers.Asking > 0 then
+    AddPrice(APath, Numbers.Price);
 end;
 
 procedure TTtcPrices.LoadPrices(const AData: TBytes);

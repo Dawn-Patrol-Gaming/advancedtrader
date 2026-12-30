@@ -32,14 +32,8 @@ function Store.GetPriceName(itemLink)
     return itemId
 end
 
-local function GetRemembered(list)
-    local world = GetWorldName()
-    AT.sv[list][world] = AT.sv[list][world] or {}
-    return AT.sv[list][world]
-end
-
 function Store.GetLastPrice(itemLink)
-    return GetRemembered("lastPrices")[Store.GetPriceName(itemLink)]
+    return AT.GetForThisServer("lastPrices")[Store.GetPriceName(itemLink)]
 end
 
 -- AdvancedTrader's price each; for a master writ, per voucher.
@@ -79,7 +73,7 @@ end
 -- What a new listing starts with: quantity, price each, and where the price is from ("last", "ours" or
 -- "vendor"). An item that was never listed starts with one, or with the whole stack if it's bought in bulk.
 function Store.GetStartingOffer(item)
-    local quantity = GetRemembered("lastQuantities")[Store.GetPriceName(item.link)]
+    local quantity = AT.GetForThisServer("lastQuantities")[Store.GetPriceName(item.link)]
         or Store.IsBulkItem(item.link) and item.maxQuantity or 1
     quantity = zo_clamp(quantity, 1, item.maxQuantity)
     local last = Store.GetLastPrice(item.link)
@@ -248,8 +242,8 @@ end
 -- left being how many are still to come.
 function Store.ListItem(guildId, item, quantity, unitPrice, times, OnDone)
     local name = Store.GetPriceName(item.link)
-    GetRemembered("lastPrices")[name] = unitPrice
-    GetRemembered("lastQuantities")[name] = quantity
+    AT.GetForThisServer("lastPrices")[name] = unitPrice
+    AT.GetForThisServer("lastQuantities")[name] = quantity
 
     local batch = { left = times, hasFailed = false }
     local function Done(success, errorText, offer)
@@ -274,18 +268,13 @@ end
 
 local function ReadListings(guildId)
     local count, max = GetTradingHouseListingCounts()
-    local list, now = { items = {}, count = count, max = max, total = 0 }, GetTimeStamp()
+    local list = { items = {}, count = count, max = max, total = 0 }
     for i = 1, GetNumTradingHouseListings() do
         local icon, name, quality, stackCount, _, timeRemaining, price, _, uniqueId = GetTradingHouseListingItemInfo(i)
         if name ~= "" and stackCount > 0 then
             local link = GetTradingHouseListingItemLink(i, LINK_STYLE_DEFAULT)
-            local deal, margin, profit = AT.GetDealInformation(link, price, stackCount)
-            list.items[#list.items + 1] = {
-                id = Id64ToString(uniqueId), uniqueId = uniqueId, link = link, icon = icon, quality = quality,
-                name = zo_strformat(SI_TOOLTIP_ITEM_NAME, name), stackCount = stackCount, price = price,
-                unitPrice = price / Store.GetUnitCount(link, stackCount), expiresAt = now + timeRemaining,
-                guildId = guildId, deal = deal, margin = margin, profit = profit,
-            }
+            list.items[#list.items + 1] = Store.MakeListedItem(link, guildId, icon, name, quality, stackCount, price,
+                timeRemaining, uniqueId)
             list.total = list.total + price
         end
     end

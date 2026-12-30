@@ -35,6 +35,7 @@ type
     function ReadNumber: Double;
   end;
 
+// Denies nothing: the program a file belongs to must always be able to replace it.
 function LoadSharedFile(const AFileName: string): TBytes;
 
 implementation

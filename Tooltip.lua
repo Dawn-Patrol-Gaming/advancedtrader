@@ -40,11 +40,6 @@ local function PriceText(itemLink, stackCount)
     return text
 end
 
-local function Range(low, high)
-    low, high = AT.FormatGold(low), AT.FormatGold(high)
-    return low == high and low or low .. " to " .. high
-end
-
 local function AddSpread(texts, name, spread, one, many)
     if not spread then return end
     local count = ""
@@ -53,7 +48,7 @@ local function AddSpread(texts, name, spread, one, many)
     end
     texts[#texts + 1] = { name = name .. " average", text = AT.FormatGold(spread.average) .. count }
     if AT.FormatGold(spread.lowest) ~= AT.FormatGold(spread.highest) then
-        texts[#texts + 1] = { name = name .. " range", text = Range(spread.lowest, spread.highest) }
+        texts[#texts + 1] = { name = name .. " range", text = AT.FormatRange(spread.lowest, spread.highest) }
     end
 end
 
@@ -63,7 +58,7 @@ function AT.GetSpreadTexts(itemLink)
     local texts = {}
     if select(3, AT.GetReferencePrice(itemLink)) == "suggested" then
         texts[1] = { name = "Suggested",
-            text = Range(AT.GetPriceOfType(itemLink, "lowest"), AT.GetPriceOfType(itemLink, "highest")) }
+            text = AT.FormatRange(AT.GetPriceOfType(itemLink, "lowest"), AT.GetPriceOfType(itemLink, "highest")) }
     end
     local sold, asked = AT.GetSpreads(itemLink)
     AddSpread(texts, "Sales", sold, "sale", "sales")

@@ -22,19 +22,16 @@ local SORT_VALUES = {
     deal = function(item) return item.margin and -item.margin or -math.huge end,
 }
 
+local function HasLowerId(a, b)
+    return a.id < b.id
+end
+
 local function GetSortedItems()
     local list = Store.GetListings(Store.guildId)
-    local items, GetValue = {}, SORT_VALUES[sortKey]
+    local items = {}
     for i, item in ipairs(list and list.items or {}) do items[i] = item end
-    table.sort(items, function(a, b)
-        local valueA, valueB = GetValue(a), GetValue(b)
-        if valueA ~= valueB then
-            if sortDescending then return valueA > valueB end
-            return valueA < valueB
-        end
-        return a.id < b.id
-    end)
-    return items, list
+    table.sort(items, Store.MakeComparison(SORT_VALUES[sortKey], sortDescending, HasLowerId))
+    return items
 end
 
 local function UpdateStatus()
@@ -84,13 +81,18 @@ end
 
 function Listings.Cancel(item)
     if item.state then return end
-    Store.Confirm("Take this down?", string.format("%s%s\nlisted for %s gold. The listing fee isn't paid back.", item.link,
-        item.stackCount > 1 and " x " .. item.stackCount or "", AT.FormatGold(item.price)), "Take down",
-        function() TakeDown(item) end)
+    Store.Confirm("Take this down?", string.format("%s\nlisted for %s gold. The listing fee isn't paid back.",
+        Store.WithCount(item.link, item.stackCount), AT.FormatGold(item.price)), "Take down", function() TakeDown(item) end)
 end
 
 function Listings.GetHovered()
     return page and page.items.GetHovered()
+end
+
+function Listings.GetMainAction()
+    local item = Listings.GetHovered()
+    if item and not item.state then return "Take down", function() Listings.Cancel(item) end end
+    return nil
 end
 
 local function SetSort(key)
@@ -140,12 +142,7 @@ function Listings.SetUp(control)
             if mouseButton ~= MOUSE_BUTTON_INDEX_RIGHT then return end
             ClearMenu()
             AddMenuItem("Take down", function() Listings.Cancel(item) end)
-            Store.AddPreviewToMenu(item)
-            AddMenuItem("See what others ask for it", function()
-                Store.ShowPage("browse")
-                Store.Browse.SearchForItem(item)
-            end)
-            AddMenuItem("Link in chat", function() Widgets.LinkInChat(item.link) end)
+            Store.Browse.AddItemToMenu(item)
             ShowMenu(row)
         end,
     })

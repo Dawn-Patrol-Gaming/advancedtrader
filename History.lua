@@ -13,8 +13,8 @@
 -- LibHistoire and Master Merchant slow, so don't add it.
 --
 -- The server decides how long an addon has to wait between requests (four minutes when measured on
--- 2026-12-22) and can change it, so every request is logged (sv.historyLog): how long the wait was, what came back, and whether
--- the game hitched. /athistory shows the summary.
+-- 2026-12-22) and can change it, so every request is logged (sv.historyLog): how long the wait was, what came
+-- back, and whether the game hitched. /athistory shows the summary.
 
 local AT = AdvancedTrader
 

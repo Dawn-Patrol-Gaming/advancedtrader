@@ -6,72 +6,57 @@
 
 local AT = AdvancedTrader
 
-local MAX_CACHE_ENTRIES = 5000
-local dealCache = {}
-local dealCacheSize = 0
+-- What each level is called and looks like, in our own store window and in AwesomeGuildStore's filter. The icons
+-- have several states: "up", "down" and so on.
+AT.DEAL_LEVELS = {
+    [AT.DEAL_OVERPRICED] = { name = "Overpriced", icon = "AdvancedTrader/images/deal/overpriced_%s.dds" },
+    [AT.DEAL_OKAY] = { name = "Okay", icon = "AdvancedTrader/images/deal/normal_%s.dds" },
+    [AT.DEAL_REASONABLE] = { name = "Reasonable", icon = "AdvancedTrader/images/deal/magic_%s.dds" },
+    [AT.DEAL_GOOD] = { name = "Good", icon = "AdvancedTrader/images/deal/arcane_%s.dds" },
+    [AT.DEAL_GREAT] = { name = "Great", icon = "AdvancedTrader/images/deal/artifact_%s.dds" },
+    [AT.DEAL_BUYIT] = { name = "Buy it!", icon = "AdvancedTrader/images/deal/legendary_%s.dds" },
+}
 
--- Margin is how far below the reference price the listing is, in percent of the reference price;
--- profit is what you'd make reselling the stack at the reference price. Returns deal, margin, profit.
-local function Calculate(referencePrice, salesCount, purchasePrice, stackCount)
-    if not referencePrice or not stackCount or stackCount <= 0 then
-        return AT.DEAL_DONT_SHOW, nil, nil
+-- { margin, profit, deal }: the first line whose margin and profit are both reached decides. The less is known
+-- about a price, the more it takes.
+local ANY = -math.huge
+local MANY_SALES, SOME_SALES = 15, 5 -- more than this
+local TIERS_MANY_SALES = {
+    { 85, ANY, AT.DEAL_BUYIT }, { 65, 1000, AT.DEAL_BUYIT }, { 50, 3000, AT.DEAL_BUYIT },
+    { 50, 500, AT.DEAL_GREAT }, { 35, 3000, AT.DEAL_GREAT },
+    { 35, 100, AT.DEAL_GOOD }, { 20, ANY, AT.DEAL_REASONABLE }, { -2.5, ANY, AT.DEAL_OKAY },
+}
+local TIERS_SOME_SALES = {
+    { 85, ANY, AT.DEAL_BUYIT }, { 80, 1000, AT.DEAL_BUYIT }, { 65, 3000, AT.DEAL_BUYIT },
+    { 65, 500, AT.DEAL_GREAT }, { 50, 3000, AT.DEAL_GREAT },
+    { 50, 100, AT.DEAL_GOOD }, { 30, ANY, AT.DEAL_REASONABLE }, { -5, ANY, AT.DEAL_OKAY },
+}
+local TIERS_FEW_SALES = {
+    { 90, 1000, AT.DEAL_BUYIT }, { 75, 500, AT.DEAL_GREAT },
+    { 60, 100, AT.DEAL_GOOD }, { 30, ANY, AT.DEAL_REASONABLE }, { -7.5, ANY, AT.DEAL_OKAY },
+}
+
+local function Rate(margin, profit, salesCount)
+    local tiers = salesCount > MANY_SALES and TIERS_MANY_SALES or salesCount > SOME_SALES and TIERS_SOME_SALES
+        or TIERS_FEW_SALES
+    for _, tier in ipairs(tiers) do
+        if margin >= tier[1] and profit >= tier[2] then return tier[3] end
     end
-
-    local unitPrice = purchasePrice / stackCount
-    local profit = (referencePrice - unitPrice) * stackCount
-    local margin = ((referencePrice - unitPrice) / referencePrice) * 100
-
-    local deal
-    if salesCount > 15 then
-        if margin >= 85 then deal = AT.DEAL_BUYIT
-        elseif margin >= 65 and profit >= 1000 then deal = AT.DEAL_BUYIT
-        elseif margin >= 50 and profit >= 3000 then deal = AT.DEAL_BUYIT
-        elseif margin >= 50 and profit >= 500 then deal = AT.DEAL_GREAT
-        elseif margin >= 35 and profit >= 3000 then deal = AT.DEAL_GREAT
-        elseif margin >= 35 and profit >= 100 then deal = AT.DEAL_GOOD
-        elseif margin >= 20 then deal = AT.DEAL_REASONABLE
-        elseif margin >= -2.5 then deal = AT.DEAL_OKAY
-        else deal = AT.DEAL_OVERPRICED end
-    elseif salesCount > 5 then
-        if margin >= 85 then deal = AT.DEAL_BUYIT
-        elseif margin >= 80 and profit >= 1000 then deal = AT.DEAL_BUYIT
-        elseif margin >= 65 and profit >= 3000 then deal = AT.DEAL_BUYIT
-        elseif margin >= 65 and profit >= 500 then deal = AT.DEAL_GREAT
-        elseif margin >= 50 and profit >= 3000 then deal = AT.DEAL_GREAT
-        elseif margin >= 50 and profit >= 100 then deal = AT.DEAL_GOOD
-        elseif margin >= 30 then deal = AT.DEAL_REASONABLE
-        elseif margin >= -5.0 then deal = AT.DEAL_OKAY
-        else deal = AT.DEAL_OVERPRICED end
-    else
-        if margin >= 90 and profit >= 1000 then deal = AT.DEAL_BUYIT
-        elseif margin >= 75 and profit >= 500 then deal = AT.DEAL_GREAT
-        elseif margin >= 60 and profit >= 100 then deal = AT.DEAL_GOOD
-        elseif margin >= 30 then deal = AT.DEAL_REASONABLE
-        elseif margin >= -7.5 then deal = AT.DEAL_OKAY
-        else deal = AT.DEAL_OVERPRICED end
-    end
-
-    return deal, margin, profit
+    return AT.DEAL_OVERPRICED
 end
 
--- Returns deal level (AT.DEAL_*), margin %, profit; DEAL_DONT_SHOW with nils when there's no price.
+-- Returns deal level (AT.DEAL_*), margin and profit; DEAL_DONT_SHOW with nils when there's no price. Margin is how
+-- far below the reference price the listing is, in percent of the reference price; profit is what you'd make
+-- reselling the stack at the reference price.
 function AT.GetDealInformation(itemLink, purchasePrice, stackCount)
-    if not itemLink or itemLink == "" or not purchasePrice then
+    if not itemLink or itemLink == "" or not purchasePrice or not stackCount or stackCount <= 0 then
         return AT.DEAL_DONT_SHOW, nil, nil
     end
-    local key = string.format("%s_%s_%s", itemLink, tostring(purchasePrice), tostring(stackCount))
-    local entry = dealCache[key]
-    if not entry then
-        local referencePrice, salesCount = AT.GetReferencePrice(itemLink)
-        entry = { Calculate(referencePrice, salesCount or 0, purchasePrice, stackCount) }
-        if dealCacheSize >= MAX_CACHE_ENTRIES then
-            dealCache = {}
-            dealCacheSize = 0
-        end
-        dealCache[key] = entry
-        dealCacheSize = dealCacheSize + 1
-    end
-    return entry[1], entry[2], entry[3]
+    local referencePrice, salesCount = AT.GetReferencePrice(itemLink)
+    if not referencePrice then return AT.DEAL_DONT_SHOW, nil, nil end
+    local difference = referencePrice - purchasePrice / stackCount
+    local margin, profit = difference / referencePrice * 100, difference * stackCount
+    return Rate(margin, profit, salesCount or 0), margin, profit
 end
 
 local dealColors = {}
@@ -87,11 +72,11 @@ function AT.GetDealColor(deal)
     return dealColors[deal]
 end
 
-local GOLD_ICON = " |t16:16:EsoUI/Art/currency/currency_gold.dds|t"
+AT.GOLD_ICON = " |t16:16:EsoUI/Art/currency/currency_gold.dds|t"
 
 function AT.FormatDeal(margin, profit)
     if AT.sv.showProfit then
-        return ZO_CommaDelimitNumber(zo_round(profit)) .. GOLD_ICON
+        return ZO_CommaDelimitNumber(zo_round(profit)) .. AT.GOLD_ICON
     end
     return string.format("%.2f%%", margin)
 end

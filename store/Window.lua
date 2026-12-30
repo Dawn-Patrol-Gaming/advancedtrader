@@ -17,104 +17,36 @@ local MAX_WIDTH, MAX_HEIGHT, MIN_WIDTH, MIN_HEIGHT = 1440, 900, 1000, 720
 local GOOD_WIDTH = 1280 -- the Buy page needs this much for the names
 Store.TOOLTIP_SPACE = 880 -- beside the window, for an item's tooltip and the one it's compared with
 
+-- In the order of the tabs. Each page's file has a table with
+--   SetUp(control)        once, when the window is made
+--   Refresh()             it comes into view, or another guild was chosen
+--   Hide()                it's left
+--   OnRequestsChanged()   something was asked of the store, or answered
+--   GetHovered()          the item the mouse is on
+--   GetMainAction()       what E does now: its name and a function; nil for nothing
+--   OnPreviewChanged()    optional
+-- name is part of the names of its controls in Window.xml, e.g. "TabBrowse" and "PageBrowse". Those are added here,
+-- as tab and control, when the window is made.
 local PAGES = {
-    { key = "browse", object = "Browse" },
-    { key = "sell", object = "Sell" },
-    { key = "listings", object = "Listings" },
+    { key = "browse", name = "Browse", object = Store.Browse },
+    { key = "sell", name = "Sell", object = Store.Sell },
+    { key = "listings", name = "Listings", object = Store.Listings },
 }
 
 local window, windowWidth, windowHeight = nil, 0, 0
 local scene
-local currentPage = nil
-local tabs, pages = {}, {}
+local currentPage = nil -- one of PAGES
 
-local function GetPageObject(key)
-    for _, page in ipairs(PAGES) do
-        if page.key == key then return Store[page.object] end
-    end
-    return nil
+local function IsCurrentPage(key)
+    return currentPage ~= nil and currentPage.key == key
 end
 
 function Store.IsPageShown(key)
-    return currentPage == key and scene ~= nil and scene:IsShowing()
+    return IsCurrentPage(key) and scene ~= nil and scene:IsShowing()
 end
 
--- Dialogs ------------------------------------------------------------------------------------------
-
-local CONFIRM_DIALOG, TEXT_DIALOG = "ADVANCED_TRADER_CONFIRM", "ADVANCED_TRADER_TEXT"
-
-local function RegisterDialogs()
-    ZO_Dialogs_RegisterCustomDialog(CONFIRM_DIALOG, {
-        canQueue = true,
-        title = { text = "<<1>>" },
-        mainText = { text = "<<1>>" },
-        buttons = {
-            { text = SI_DIALOG_ACCEPT, callback = function(dialog) dialog.data.OnYes() end },
-            { text = SI_DIALOG_CANCEL },
-        },
-    })
-    ZO_Dialogs_RegisterCustomDialog(TEXT_DIALOG, {
-        canQueue = true,
-        title = { text = "<<1>>" },
-        mainText = { text = "<<1>>" },
-        editBox = { maxInputCharacters = 80, selectAll = true },
-        buttons = {
-            {
-                text = SI_DIALOG_ACCEPT, requiresTextInput = true,
-                callback = function(dialog) dialog.data.OnText(ZO_Dialogs_GetEditBoxText(dialog)) end,
-            },
-            { text = SI_DIALOG_CANCEL },
-        },
-    })
-end
-
-function Store.Confirm(title, text, buttonText, OnYes)
-    ZO_Dialogs_ShowDialog(CONFIRM_DIALOG, { OnYes = OnYes },
-        { titleParams = { title }, mainTextParams = { text }, buttonTextOverrides = { buttonText } })
-end
-
-function Store.AskText(title, text, current, OnText)
-    ZO_Dialogs_ShowDialog(TEXT_DIALOG, { OnText = OnText },
-        { titleParams = { title }, mainTextParams = { text }, initialEditText = current })
-end
-
--- What happened, in chat ---------------------------------------------------------------------------
-
-local function ItemText(link, stackCount)
-    link = link:gsub("^|H0", "|H1")
-    return stackCount > 1 and link .. " x " .. ZO_CommaDelimitNumber(stackCount) or link
-end
-
--- Failures are always said: the window may be on another page, or closed, by the time they're known.
-function Store.OnBought(item, success, errorText)
-    if success then
-        if AT.sv.storeNotifyBuy then
-            AT.Print("Bought %s for %s gold from %s (%s)", ItemText(item.link, item.stackCount), AT.FormatGold(item.price),
-                ZO_LinkHandler_CreateDisplayNameLink(item.seller), item.guildName or "")
-        end
-    elseif errorText ~= Store.DROPPED then
-        AT.Print("Couldn't buy %s: %s", ItemText(item.link, item.stackCount), errorText)
-    end
-end
-
-function Store.OnListed(offer, success, errorText)
-    if success then
-        if AT.sv.storeNotifyList then
-            AT.Print("Listed %s for %s gold", ItemText(offer.link, offer.quantity), AT.FormatGold(offer.price))
-        end
-    elseif errorText ~= Store.DROPPED then
-        AT.Print("Couldn't list %s: %s", ItemText(offer.link, offer.quantity), errorText)
-    end
-end
-
-function Store.OnCanceled(item, success, errorText)
-    if success then
-        if AT.sv.storeNotifyCancel then
-            AT.Print("Took down %s, listed for %s gold", ItemText(item.link, item.stackCount), AT.FormatGold(item.price))
-        end
-    elseif errorText ~= Store.DROPPED then
-        AT.Print("Couldn't take down %s: %s", ItemText(item.link, item.stackCount), errorText)
-    end
+local function RefreshPage()
+    if currentPage then currentPage.object.Refresh() end
 end
 
 -- Guilds -------------------------------------------------------------------------------------------
@@ -149,7 +81,7 @@ function Store.SelectGuild(guildId)
     Store.DropRequests("search")
     Store.DropRequests("listings")
     window.guild.SetValue(guildId)
-    if currentPage then GetPageObject(currentPage).Refresh() end
+    RefreshPage()
 end
 
 -- While something is fetched from the bank the store is closed for the game, so the last answer stays.
@@ -183,43 +115,36 @@ function Store.OnReady()
     if not window or not Store.isOpen then return end
     Store.guildId = FindStartGuild() or GetSelectedTradingHouseGuildId()
     UpdateGuilds()
-    if currentPage then GetPageObject(currentPage).Refresh() end
+    RefreshPage()
 end
 
 -- Pages and keys -----------------------------------------------------------------------------------
 
 function Store.ShowPage(key)
-    if currentPage == key then return end
+    if IsCurrentPage(key) then return end
     Store.EndPreview()
-    if currentPage then GetPageObject(currentPage).Hide() end
-    currentPage = key
+    if currentPage then currentPage.object.Hide() end
     -- For the next time. A guild trader's store always opens for buying.
     if not IsUnitGuildKiosk("interact") then AT.sv.storeBankerTab = key end
     for _, page in ipairs(PAGES) do
-        pages[page.key]:SetHidden(page.key ~= key)
-        tabs[page.key].SetOn(page.key == key)
+        local isShown = page.key == key
+        if isShown then currentPage = page end
+        page.control:SetHidden(not isShown)
+        page.tab.SetOn(isShown)
     end
-    GetPageObject(key).Refresh()
+    RefreshPage()
     Store.UpdateKeybinds()
 end
 
 -- What E does: it depends on the page, and on what the mouse is on.
 local function GetMainAction()
-    if currentPage == "browse" then
-        local item = Store.Browse.GetHovered()
-        if item and Store.CanBuy(item) then return "Buy", function() Store.Browse.Buy(item) end end
-    elseif currentPage == "sell" then
-        if Store.Sell.CanList() then return Store.Sell.GetListText(), Store.Sell.List end
-    elseif currentPage == "listings" then
-        local item = Store.Listings.GetHovered()
-        if item and not item.state then return "Take down", function() Store.Listings.Cancel(item) end end
-    end
-    return nil
+    if not currentPage or Store.IsWindowAside() then return nil end
+    return currentPage.object.GetMainAction()
 end
 
 -- With the mouse on an item the key previews that one, also during the preview of another; else it ends the preview.
 local function GetPreviewAction()
-    local item = currentPage and not Store.IsWindowAside() and GetPageObject(currentPage).GetHovered()
+    local item = currentPage and not Store.IsWindowAside() and currentPage.object.GetHovered()
     if item and Store.CanPreview(item) and not (Store.IsPreviewing() and Store.WasPreviewed(item)) then
         return "Preview", function() Store.Preview(item) end
     end
@@ -227,68 +152,60 @@ local function GetPreviewAction()
     return nil
 end
 
-local keybinds = {
-    alignment = KEYBIND_STRIP_ALIGN_CENTER,
-    {
-        keybind = "UI_SHORTCUT_PRIMARY",
-        name = function() return (GetMainAction()) or "" end,
-        visible = function() return GetMainAction() ~= nil end,
+-- A key for what GetAction returns, a name and a function. It isn't there while that's nil.
+local function ActionKeybind(keybind, GetAction)
+    return {
+        keybind = keybind,
+        name = function() return (GetAction()) or "" end,
+        visible = function() return GetAction() ~= nil end,
         callback = function()
-            local _, Run = GetMainAction()
+            local _, Run = GetAction()
             if Run then Run() end
         end,
-    },
+    }
+end
 
+-- Most keys are about what's in the window, so they're gone while it's out of the way of a preview.
+local keybinds = {
+    alignment = KEYBIND_STRIP_ALIGN_CENTER,
+    ActionKeybind("UI_SHORTCUT_PRIMARY", GetMainAction),
     {
         keybind = "UI_SHORTCUT_TERTIARY",
         name = "Show more results",
-        visible = function() return currentPage == "browse" and Store.Browse.CanShowMore() end,
+        visible = function() return IsCurrentPage("browse") and not Store.IsWindowAside() and Store.Browse.CanShowMore() end,
         callback = function() Store.Browse.ShowMore() end,
     },
     {
         keybind = "UI_SHORTCUT_NEGATIVE",
         name = "Clear all filters",
-        visible = function() return currentPage == "browse" end,
+        visible = function() return IsCurrentPage("browse") and not Store.IsWindowAside() end,
         callback = function() Store.Browse.Reset() end,
     },
     {
         keybind = "UI_SHORTCUT_QUATERNARY",
         name = "Next guild",
-        visible = function() return GetNumTradingHouseGuilds() > 1 end,
+        visible = function() return GetNumTradingHouseGuilds() > 1 and not Store.IsWindowAside() end,
         callback = function() Store.StepGuild(1) end,
     },
-}
--- These are about what's in the window, so not while it's out of the way of a preview.
-for _, keybind in ipairs(keybinds) do
-    local IsVisible = keybind.visible
-    keybind.visible = function() return not Store.IsWindowAside() and IsVisible() end
-end
--- During a preview this key moves the window out of the way and back.
-keybinds[#keybinds + 1] = {
-    keybind = "UI_SHORTCUT_SECONDARY",
-    name = function()
-        if Store.IsPreviewing() then return Store.IsWindowAside() and "Show the window" or "Hide the window" end
-        return currentPage == "browse" and "Search again" or "Refresh"
-    end,
-    visible = function() return Store.IsPreviewing() or currentPage ~= "sell" end,
-    callback = function()
-        if Store.IsPreviewing() then
-            Store.ToggleWindow()
-        elseif currentPage == "browse" then
-            Store.Browse.SearchAgain()
-        else
-            Store.Listings.Fetch()
-        end
-    end,
-}
-keybinds[#keybinds + 1] = {
-    keybind = "UI_SHORTCUT_QUINARY",
-    name = function() return (GetPreviewAction()) or "" end,
-    visible = function() return GetPreviewAction() ~= nil end,
-    callback = function()
-        local _, Run = GetPreviewAction()
-        if Run then Run() end
-    end,
+    -- During a preview this key moves the window out of the way and back.
+    {
+        keybind = "UI_SHORTCUT_SECONDARY",
+        name = function()
+            if Store.IsPreviewing() then return Store.IsWindowAside() and "Show the window" or "Hide the window" end
+            return IsCurrentPage("browse") and "Search again" or "Refresh"
+        end,
+        visible = function() return Store.IsPreviewing() or not IsCurrentPage("sell") end,
+        callback = function()
+            if Store.IsPreviewing() then
+                Store.ToggleWindow()
+            elseif IsCurrentPage("browse") then
+                Store.Browse.SearchAgain()
+            else
+                Store.Listings.Fetch()
+            end
+        end,
+    },
+    ActionKeybind("UI_SHORTCUT_QUINARY", GetPreviewAction),
 }
 local keybindsShown = false
 
@@ -297,8 +214,7 @@ function Store.UpdateKeybinds()
 end
 
 function Store.OnPreviewChanged()
-    local page = currentPage and GetPageObject(currentPage)
-    if page and page.OnPreviewChanged then page.OnPreviewChanged() end -- marks the item
+    if currentPage and currentPage.object.OnPreviewChanged then currentPage.object.OnPreviewChanged() end -- marks the item
     window.collapse.SetEnabled(Store.IsPreviewing())
     Store.UpdateKeybinds()
 end
@@ -307,7 +223,7 @@ end
 
 local function UpdateGold()
     window.gold:SetText(AT.FormatGold(GetCurrencyAmount(CURT_MONEY, CURRENCY_LOCATION_CHARACTER))
-        .. " |t16:16:EsoUI/Art/currency/currency_gold.dds|t")
+        .. AT.GOLD_ICON)
 end
 
 -- The game makes the parts of its own store window when that is first opened, which never happens with ours.
@@ -381,10 +297,10 @@ local function CreateStoreWindow()
             or "While an item is previewed, this hides the window"
     end)
     for _, page in ipairs(PAGES) do
-        tabs[page.key] = window:GetNamedChild("Tab" .. page.object)
-        Widgets.SetUpButton(tabs[page.key], function() Store.ShowPage(page.key) end)
-        pages[page.key] = window:GetNamedChild("Page" .. page.object)
-        Store[page.object].SetUp(pages[page.key])
+        page.tab = window:GetNamedChild("Tab" .. page.name)
+        Widgets.SetUpButton(page.tab, function() Store.ShowPage(page.key) end)
+        page.control = window:GetNamedChild("Page" .. page.name)
+        page.object.SetUp(page.control)
     end
 
     scene:AddFragment(ZO_FadeSceneFragment:New(window))
@@ -456,14 +372,14 @@ end
 function tradingHouse:CloseTradingHouse()
     if not Store.isOpen or Store.IsAtBank() then return end
     Store.isOpen = false
-    if currentPage then GetPageObject(currentPage).Hide() end
+    if currentPage then currentPage.object.Hide() end
     currentPage = nil
     Store.CloseRequests()
     SCENE_MANAGER:Hide("advancedTraderStore")
 end
 
 function Store.OnRequestsChanged()
-    if Store.isOpen and currentPage then GetPageObject(currentPage).OnRequestsChanged() end
+    if Store.isOpen and currentPage then currentPage.object.OnRequestsChanged() end
 end
 
 -- Straight to the store -----------------------------------------------------------------------------------
@@ -497,7 +413,7 @@ function AT.InitializeStore()
     end
     if not AT.sv.useStore then return end
 
-    RegisterDialogs()
+    Store.InitializeDialogs()
     Store.InitializeRequests()
     Store.InitializeBank()
     CreateScene()

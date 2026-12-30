@@ -246,13 +246,11 @@ local function QualityLevels()
     return levels
 end
 
-local DEAL_ICONS = { [0] = "overpriced", "normal", "magic", "arcane", "artifact", "legendary" }
-
 local function DealLevels()
     local levels = {}
     for deal = AT.DEAL_OVERPRICED, AT.DEAL_BUYIT do
-        levels[#levels + 1] = { value = deal, name = Store.DEAL_NAMES[deal],
-            icon = string.format("AdvancedTrader/images/deal/%s_up.dds", DEAL_ICONS[deal]) }
+        local level = AT.DEAL_LEVELS[deal]
+        levels[#levels + 1] = { value = deal, name = level.name, icon = level.icon:format("up") }
     end
     return levels
 end
@@ -427,6 +425,16 @@ function Browse.SearchForItem(item)
     Browse.SetSearch(wanted)
 end
 
+-- The part of an item's menu that the other pages share.
+function Browse.AddItemToMenu(item)
+    Store.AddPreviewToMenu(item)
+    AddMenuItem("See what others ask for it", function()
+        Store.ShowPage("browse")
+        Browse.SearchForItem(item)
+    end)
+    AddMenuItem("Link in chat", function() Widgets.LinkInChat(item.link) end)
+end
+
 function Browse.GetHovered()
     return page and page.results.GetHovered()
 end
@@ -446,12 +454,17 @@ function Browse.Buy(item)
         return
     end
     if AT.sv.storeConfirmBuy then
-        Store.Confirm("Buy this?", string.format("%s%s\nfor %s gold", item.link,
-            item.stackCount > 1 and " x " .. item.stackCount or "", AT.FormatGold(item.price)), "Buy",
-            function() BuyNow(item) end)
+        Store.Confirm("Buy this?", string.format("%s\nfor %s gold", Store.WithCount(item.link, item.stackCount),
+            AT.FormatGold(item.price)), "Buy", function() BuyNow(item) end)
     else
         BuyNow(item)
     end
+end
+
+function Browse.GetMainAction()
+    local item = Browse.GetHovered()
+    if item and Store.CanBuy(item) then return "Buy", function() Browse.Buy(item) end end
+    return nil
 end
 
 -- Saved searches -------------------------------------------------------------------------------------

@@ -55,6 +55,13 @@ AdvancedTrader = {
     DEAL_BUYIT = 5,
 }
 
+-- The part of a saved list that belongs to the server you're on, e.g. of lastPrices.
+function AdvancedTrader.GetForThisServer(name)
+    local list, world = AdvancedTrader.sv[name], GetWorldName()
+    list[world] = list[world] or {}
+    return list[world]
+end
+
 function AdvancedTrader.Print(fmt, ...)
     local message = select("#", ...) > 0 and string.format(fmt, ...) or fmt
     CHAT_ROUTER:AddSystemMessage("|c6EB5FF[AdvancedTrader]|r " .. message)

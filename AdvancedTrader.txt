@@ -39,6 +39,7 @@ store/Preview.lua
 store/Browse.lua
 store/Sell.lua
 store/Listings.lua
+store/Messages.lua
 store/Window.lua
 Settings.lua
 Main.lua

@@ -69,6 +69,9 @@ type
     procedure CreateFullTables;
     function KnownSales(const AServer: string): TDictionary<Int64, TKnownSale>;
     procedure SetSaleDetails(AQuery: TUniQuery; const ASale: TSaleRecord);
+    procedure InsertSale(AFile: THistoryFile; const ASale: TSaleRecord; AOwn: Boolean);
+    // Adds what a stored sale lacks; returns False when there is nothing to add.
+    function UpdateSale(const AServer: string; const ASale: TSaleRecord; AOwn: Boolean; var AFlags: TKnownSale; var AResult: TStoreResult): Boolean;
     procedure LoadItems;
     procedure StoreItem(const AItemKey: string; const ARow: TItemRow);
     procedure StoreGuildNames(const AGuildName: TFunc<Int64, string>; const AGuildPlace: TFunc<Int64, Integer>; var AChanged: Integer);
@@ -322,6 +325,48 @@ begin
   AQuery.ParamByName('enchantment_level').AsInteger := ASale.EnchantmentLevel;
 end;
 
+procedure TDataModuleMain.InsertSale(AFile: THistoryFile; const ASale: TSaleRecord; AOwn: Boolean);
+begin
+  UniQueryInsertSale.ParamByName('server').AsString := AFile.Server;
+  UniQueryInsertSale.ParamByName('event_id').AsLargeInt := ASale.EventId;
+  UniQueryInsertSale.ParamByName('guild_id').AsLargeInt := AFile.GuildId;
+  UniQueryInsertSale.ParamByName('sale_time').AsLargeInt := ASale.SaleTime;
+  UniQueryInsertSale.ParamByName('item_id').AsLargeInt := ASale.ItemId;
+  UniQueryInsertSale.ParamByName('item_key').AsString := ASale.ItemKey;
+  UniQueryInsertSale.ParamByName('quantity').AsInteger := ASale.Quantity;
+  UniQueryInsertSale.ParamByName('price').AsLargeInt := ASale.Price;
+  UniQueryInsertSale.ParamByName('tax').AsLargeInt := ASale.Tax;
+  UniQueryInsertSale.ParamByName('own').AsInteger := Ord(AOwn);
+  SetSaleDetails(UniQueryInsertSale, ASale);
+  UniQueryInsertSale.ExecSQL;
+end;
+
+function TDataModuleMain.UpdateSale(const AServer: string; const ASale: TSaleRecord; AOwn: Boolean; var AFlags: TKnownSale;
+  var AResult: TStoreResult): Boolean;
+begin
+  Result := False;
+  // The account can be unknown when the sale is first read, before the addon has saved anything.
+  if AOwn and (not (ksOwn in AFlags)) then
+  begin
+    UniQueryMarkOwn.ParamByName('server').AsString := AServer;
+    UniQueryMarkOwn.ParamByName('event_id').AsLargeInt := ASale.EventId;
+    UniQueryMarkOwn.ExecSQL;
+    Include(AFlags, ksOwn);
+    Inc(AResult.MarkedOwn);
+    Result := True;
+  end; // if AOwn and (not (ksOwn in AFlags)) then
+  if not (ksComplete in AFlags) then
+  begin
+    SetSaleDetails(UniQueryCompleteSale, ASale);
+    UniQueryCompleteSale.ParamByName('server').AsString := AServer;
+    UniQueryCompleteSale.ParamByName('event_id').AsLargeInt := ASale.EventId;
+    UniQueryCompleteSale.ExecSQL;
+    Include(AFlags, ksComplete);
+    Inc(AResult.Completed);
+    Result := True;
+  end; // if not (ksComplete in AFlags) then
+end;
+
 function TDataModuleMain.StoreSales(AFile: THistoryFile; AFacts: TAddonFacts; AAddedKeys: TStrings = nil;
   AItemFacts: TItemFacts = nil): TStoreResult;
 var
@@ -341,40 +386,12 @@ begin
       if Known.TryGetValue(Sale.EventId, Flags) then
       begin
         Inc(Result.AlreadyKnown);
-        // The account can be unknown when the sale is first read, before the addon has saved anything.
-        if Own and (not (ksOwn in Flags)) then
-        begin
-          UniQueryMarkOwn.ParamByName('server').AsString := AFile.Server;
-          UniQueryMarkOwn.ParamByName('event_id').AsLargeInt := Sale.EventId;
-          UniQueryMarkOwn.ExecSQL;
-          Include(Flags, ksOwn);
+        if UpdateSale(AFile.Server, Sale, Own, Flags, Result) then
           Known[Sale.EventId] := Flags;
-          Inc(Result.MarkedOwn);
-        end; // if Own and (not (ksOwn in Flags)) then
-        if not (ksComplete in Flags) then
-        begin
-          SetSaleDetails(UniQueryCompleteSale, Sale);
-          UniQueryCompleteSale.ParamByName('server').AsString := AFile.Server;
-          UniQueryCompleteSale.ParamByName('event_id').AsLargeInt := Sale.EventId;
-          UniQueryCompleteSale.ExecSQL;
-          Known[Sale.EventId] := Flags + [ksComplete];
-          Inc(Result.Completed);
-        end; // if not (ksComplete in Flags) then
         Continue;
       end; // if Known.TryGetValue(Sale.EventId, Flags) then
 
-      UniQueryInsertSale.ParamByName('server').AsString := AFile.Server;
-      UniQueryInsertSale.ParamByName('event_id').AsLargeInt := Sale.EventId;
-      UniQueryInsertSale.ParamByName('guild_id').AsLargeInt := AFile.GuildId;
-      UniQueryInsertSale.ParamByName('sale_time').AsLargeInt := Sale.SaleTime;
-      UniQueryInsertSale.ParamByName('item_id').AsLargeInt := Sale.ItemId;
-      UniQueryInsertSale.ParamByName('item_key').AsString := Sale.ItemKey;
-      UniQueryInsertSale.ParamByName('quantity').AsInteger := Sale.Quantity;
-      UniQueryInsertSale.ParamByName('price').AsLargeInt := Sale.Price;
-      UniQueryInsertSale.ParamByName('tax').AsLargeInt := Sale.Tax;
-      UniQueryInsertSale.ParamByName('own').AsInteger := Ord(Own);
-      SetSaleDetails(UniQueryInsertSale, Sale);
-      UniQueryInsertSale.ExecSQL;
+      InsertSale(AFile, Sale, Own);
       Flags := [ksComplete];
       Inc(Result.Added);
       if Own then

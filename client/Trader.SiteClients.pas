@@ -57,6 +57,7 @@ type
 
   TRunningClient = class
   private
+    FClient: TSiteClient;
     FJob: THandle;
     FStarted: UInt64;
     FChanged: UInt64;
@@ -67,7 +68,7 @@ type
   public
     constructor Create(const AClient: TSiteClient);
     destructor Destroy; override;
-    procedure LookAtFiles(const AClient: TSiteClient);
+    procedure LookAtFiles;
     function HasEnded: Boolean;
     function HasNewFiles: Boolean;
     // True once for each set of new files.
@@ -159,8 +160,11 @@ begin
   end;
 end;
 
-// Returns 0 when no program with this file name is running.
-function FindProcess(const AFileName: string): Cardinal;
+type
+  TProcessTest = reference to function(const AEntry: TProcessEntry32): Boolean;
+
+// The first running program that passes the test; 0 when there is none.
+function FindProcess(const ATest: TProcessTest): Cardinal;
 var
   Snapshot: THandle;
   Entry: TProcessEntry32;
@@ -173,15 +177,24 @@ begin
   try
     Entry.dwSize := SizeOf(Entry);
     Found := Process32First(Snapshot, Entry);
-    while Found and (Result = 0) do
+    while Found do
     begin
-      if SameText(Entry.szExeFile, AFileName) then
-        Result := Entry.th32ProcessID;
+      if ATest(Entry) then
+        Exit(Entry.th32ProcessID);
       Found := Process32Next(Snapshot, Entry);
-    end; // while Found and (Result = 0) do
+    end; // while Found do
   finally
     CloseHandle(Snapshot);
   end;
+end;
+
+function FindProcessByName(const AFileName: string): Cardinal;
+begin
+  Result := FindProcess(
+    function(const AEntry: TProcessEntry32): Boolean
+    begin
+      Result := SameText(AEntry.szExeFile, AFileName);
+    end);
 end;
 
 { TGameWatch }
@@ -194,14 +207,14 @@ end;
 constructor TGameWatch.Create;
 begin
   inherited Create;
-  FProcessId := FindProcess(GameFileName);
+  FProcessId := FindProcessByName(GameFileName);
 end;
 
 function TGameWatch.HasStarted: Boolean;
 var
   ProcessId: Cardinal;
 begin
-  ProcessId := FindProcess(GameFileName);
+  ProcessId := FindProcessByName(GameFileName);
   // Another number means that the game was closed and started again since the last look.
   Result := (ProcessId <> 0) and (ProcessId <> FProcessId);
   FProcessId := ProcessId;
@@ -216,27 +229,14 @@ end;
 
 function TSiteClient.IsRunning: Boolean;
 var
-  Snapshot: THandle;
-  Entry: TProcessEntry32;
   Folder: string;
-  Found: Boolean;
 begin
-  Result := False;
   Folder := IncludeTrailingPathDelimiter(TPath.GetDirectoryName(FileName));
-  Snapshot := CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if Snapshot = INVALID_HANDLE_VALUE then
-    Exit;
-  try
-    Entry.dwSize := SizeOf(Entry);
-    Found := Process32First(Snapshot, Entry);
-    while Found and (not Result) do
+  Result := FindProcess(
+    function(const AEntry: TProcessEntry32): Boolean
     begin
-      Result := ProcessFileName(Entry.th32ProcessID).StartsWith(Folder, True);
-      Found := Process32Next(Snapshot, Entry);
-    end; // while Found and (not Result) do
-  finally
-    CloseHandle(Snapshot);
-  end;
+      Result := ProcessFileName(AEntry.th32ProcessID).StartsWith(Folder, True);
+    end) <> 0;
 end;
 
 function TSiteClient.FileStamps: string;
@@ -266,6 +266,7 @@ var
   CommandLine: string;
 begin
   inherited Create;
+  FClient := AClient;
   FStampsAtStart := AClient.FileStamps;
   FStamps := FStampsAtStart;
   FStampsHandedOver := FStampsAtStart;
@@ -332,11 +333,11 @@ begin
       Exit(True);
 end;
 
-procedure TRunningClient.LookAtFiles(const AClient: TSiteClient);
+procedure TRunningClient.LookAtFiles;
 var
   Stamps: string;
 begin
-  Stamps := AClient.FileStamps;
+  Stamps := FClient.FileStamps;
   if Stamps = FStamps then
     Exit;
   FStamps := Stamps;
@@ -467,7 +468,7 @@ var
   Settled: Boolean;
   Outcome: string;
 begin
-  ASite.Running.LookAtFiles(ASite.Client);
+  ASite.Running.LookAtFiles;
   Ran := GetTickCount64 - ASite.Running.Started;
   Settled := ASite.Running.HasNewFiles and (GetTickCount64 - ASite.Running.Changed >= Times.SettleMs);
   Result := Settled and ASite.Running.HandOverFiles;

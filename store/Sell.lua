@@ -81,6 +81,16 @@ local DETAILS_TOP, DETAILS_BOTTOM = 560, 40 -- in Sell.xml: where they start, an
 local DETAIL_HEIGHT, DETAIL_GAP, FIRST_DETAIL = 22, 8, 32
 local detailRows, detailsOf = {}, nil
 
+local function GetDetailRow(i)
+    local row = detailRows[i]
+    if not row then
+        row = CreateControlFromVirtual("$(parent)Detail", form.details, "AdvancedTrader_PriceDetail", i)
+        Widgets.FindParts(row, "Name", "Text")
+        detailRows[i] = row
+    end
+    return row
+end
+
 local function ShowDetails(itemLink)
     if itemLink == detailsOf then return end
     detailsOf = itemLink
@@ -90,12 +100,7 @@ local function ShowDetails(itemLink)
         if #block > 0 and y + #block * DETAIL_HEIGHT <= space then
             for _, entry in ipairs(block) do
                 used = used + 1
-                local row = detailRows[used]
-                if not row then
-                    row = CreateControlFromVirtual("$(parent)Detail", form.details, "AdvancedTrader_PriceDetail", used)
-                    Widgets.FindParts(row, "Name", "Text")
-                    detailRows[used] = row
-                end
+                local row = GetDetailRow(used)
                 row:ClearAnchors()
                 row:SetAnchor(TOPLEFT, form.details, TOPLEFT, 0, y)
                 row.name:SetText(entry.name)
@@ -114,6 +119,23 @@ end
 local function DescribeSuggested(itemLink)
     local basis, choice = AT.DescribePrice(itemLink), Store.DescribeListingPrice()
     return basis and choice and choice .. "; " .. basis:match("^[^,]+") or basis
+end
+
+-- The last and the suggested price to choose from, where the price in the form is from and how it compares.
+local function UpdatePriceNotes()
+    local item = offer.item
+    local last, ours, suggested = Store.GetLastPrice(item.link), item.unitPrice, Store.GetListingPrice(item.link)
+    form.lastPrice.SetEnabled(last ~= nil)
+    form.lastPrice.label:SetText(last and "Last: " .. Widgets.FormatUnitPrice(last) or "Never listed")
+    form.ourPrice.SetEnabled(suggested ~= nil)
+    form.ourPrice.label:SetText(suggested and "Suggested: " .. Widgets.FormatUnitPrice(suggested) or "No price known")
+    local note = offer.from == "ours" and DescribeSuggested(item.link) or PRICE_NOTES[offer.from]
+    form.priceNote:SetText(note and note:gsub("^%l", string.upper) or "")
+
+    local difference = ours and ours > 0 and zo_round((offer.unitPrice / ours - 1) * 100)
+    form.compare:SetText(not difference and "" or difference == 0 and "At AdvancedTrader's price"
+        or string.format("%d%% %s AdvancedTrader's price", math.abs(difference), difference > 0 and "above" or "below"))
+    form.compare:SetColor(unpack(difference and math.abs(difference) >= 50 and COLORS.warning or COLORS.dim))
 end
 
 -- The number of items a stack counts for and what one costs is shown in three ways that follow each other:
@@ -136,22 +158,10 @@ local function UpdateForm(source)
         form.priceSlider.SetRange(0, top, top > 200 and 1 or 0.01, offer.unitPrice)
     end
 
+    form.eachCaption:SetText(units ~= offer.quantity and "Price per voucher" or "Price each")
     UpdateTimes(source)
     ShowDetails(item.link)
-
-    local last, ours, suggested = Store.GetLastPrice(item.link), item.unitPrice, Store.GetListingPrice(item.link)
-    form.lastPrice.SetEnabled(last ~= nil)
-    form.lastPrice.label:SetText(last and "Last: " .. Widgets.FormatUnitPrice(last) or "Never listed")
-    form.ourPrice.SetEnabled(suggested ~= nil)
-    form.ourPrice.label:SetText(suggested and "Suggested: " .. Widgets.FormatUnitPrice(suggested) or "No price known")
-    local note = offer.from == "ours" and DescribeSuggested(item.link) or PRICE_NOTES[offer.from]
-    form.priceNote:SetText(note and note:gsub("^%l", string.upper) or "")
-
-    local difference = ours and ours > 0 and zo_round((offer.unitPrice / ours - 1) * 100)
-    form.compare:SetText(not difference and "" or difference == 0 and "At AdvancedTrader's price"
-        or string.format("%d%% %s AdvancedTrader's price", math.abs(difference), difference > 0 and "above" or "below"))
-    form.compare:SetColor(unpack(difference and math.abs(difference) >= 50 and COLORS.warning or COLORS.dim))
-    form.eachCaption:SetText(units ~= offer.quantity and "Price per voucher" or "Price each")
+    UpdatePriceNotes()
 end
 
 local function SetQuantity(quantity, source)
@@ -225,23 +235,15 @@ local SORT_VALUES = {
     total = function(item) return item.total or 0 end,
 }
 
-local function SortItems(found)
-    local GetValue = SORT_VALUES[sortKey]
-    table.sort(found, function(a, b)
-        local valueA, valueB = GetValue(a), GetValue(b)
-        if valueA ~= valueB then
-            if sortDescending then return valueA > valueB end
-            return valueA < valueB
-        end
-        if a.bagId ~= b.bagId then return a.bagId < b.bagId end
-        return a.slotIndex < b.slotIndex
-    end)
+local function IsEarlierSlot(a, b)
+    if a.bagId ~= b.bagId then return a.bagId < b.bagId end
+    return a.slotIndex < b.slotIndex
 end
 
 local function UpdateItems(stayThere)
     EVENT_MANAGER:UnregisterForUpdate(REFRESH_TIMER)
     local found = Store.GetSellItems(bag.bagId, filterText, category, itemType)
-    SortItems(found)
+    table.sort(found, Store.MakeComparison(SORT_VALUES[sortKey], sortDescending, IsEarlierSlot))
     page.header.SetSort(sortKey, sortDescending)
     local rows
     rows, items = Store.GroupItems(found, filterText ~= "")
@@ -292,6 +294,11 @@ end
 
 function Sell.CanList()
     return (CanList())
+end
+
+function Sell.GetMainAction()
+    if CanList() then return Sell.GetListText(), Sell.List end
+    return nil
 end
 
 -- The choice with this value, or the first one, which is everything.
@@ -396,12 +403,7 @@ local function SetUpItems()
                 return
             end
             ClearMenu()
-            Store.AddPreviewToMenu(item)
-            AddMenuItem("See what others ask for it", function()
-                Store.ShowPage("browse")
-                Store.Browse.SearchForItem(item)
-            end)
-            AddMenuItem("Link in chat", function() Widgets.LinkInChat(item.link) end)
+            Store.Browse.AddItemToMenu(item)
             ShowMenu(row)
         end,
         heading = {

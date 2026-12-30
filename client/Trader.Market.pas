@@ -172,8 +172,7 @@ begin
     Trait := 0
   else
     Trait := ANumbers[7];
-  // Vouchers are rounded as the game does it, a half down.
-  Result := Format('%s:%u:%u', [WritQuestion(ANumbers), Trait, (ANumbers[High(ANumbers)] + 4999) div 10000]);
+  Result := Format('%s:%u:%d', [WritQuestion(ANumbers), Trait, WritVouchers(ANumbers)]);
 end;
 
 procedure SortLines(ALines: TList<TPriceLine>);
