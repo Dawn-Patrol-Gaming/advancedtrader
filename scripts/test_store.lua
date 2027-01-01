@@ -1319,6 +1319,62 @@ Check("  another page ends it", Game.preview == nil and not Store.IsPreviewing()
 Game.CloseStore()
 Game.bags[BAG_BACKPACK], Game.bags[BAG_BANK] = oldBag, oldBank
 
+-- An item's pages on the sites, in the menus ----------------------------------------------------------------
+
+do
+    local LABELS = { "TTC: current listings", "TTC: price history", "ESO-Hub: prices and history" }
+    local function CountEntries()
+        local count = 0
+        for _, entry in ipairs(Game.menu) do
+            for _, label in ipairs(LABELS) do if entry[1] == label then count = count + 1 end end
+        end
+        return count
+    end
+    local known, opened, address = true, nil, nil
+    local oldBag, oldCVar = Game.bags[BAG_BACKPACK], GetCVar
+    Game.bags[BAG_BACKPACK] = { [1] = { link = Game.Link(1, 77), count = 5 } }
+    Game.OpenStore()
+    Store.ShowPage("sell")
+    Game.Wait(4)
+    if Game.IsWaiting() then Answer() end
+    Game.Click(AdvancedTraderStorePageSell.backpack)
+    local function OpenMenu() Game.Click(Row("Sell", "Dreugh Wax"), MOUSE_BUTTON_INDEX_RIGHT) end
+
+    OpenMenu()
+    Check("sites: none without their addons", CountEntries(), 0)
+    TamrielTradeCentre_ItemInfo = { New = function() return { ID = known and 5 or nil } end }
+    TamrielTradeCentrePrice = { SearchOnline = function(_, info) opened = "search " .. info.ID end,
+        PriceDetailOnline = function(_, info) opened = "history " .. info.ID end }
+    LibEsoHubPrices = { GetItemPriceData = function() return known and {} or nil end, internal = { fallbackStrings = {} } }
+    function GetCVar() return "en" end
+    function RequestOpenUnsafeURL(url) address = url end
+    OpenMenu()
+    Check("  all three on the Sell page", CountEntries(), 3)
+    Game.Choose(LABELS[1])
+    Check("  TTC's listings", opened, "search 5")
+    Game.Choose(LABELS[2])
+    Check("  TTC's history", opened, "history 5")
+    Game.Choose(LABELS[3])
+    Check("  ESO-Hub", address, "https://eso-hub.com/en/trading-addon-redirect/1:301:50:0:0:0:0:0:0:77")
+    known = false
+    OpenMenu()
+    Check("  none for an item they don't know", CountEntries(), 0)
+    LibEsoHubPrices.internal.fallbackStrings[1] = "1:32:1:0:0:0:0:0:0:0"
+    OpenMenu()
+    Game.Choose(LABELS[3])
+    Check("  ESO-Hub's list for the craft bag", address, "https://eso-hub.com/en/trading-addon-redirect/1:32:1:0:0:0:0:0:0:0")
+    known = true
+    Store.ShowPage("browse")
+    Game.Wait(4)
+    if Game.IsWaiting() then Answer() end
+    Game.Click(AdvancedTraderStorePageBrowse.results.rows[1], MOUSE_BUTTON_INDEX_RIGHT)
+    Check("  all three on the Buy page", CountEntries(), 3)
+    Game.CloseStore()
+    TamrielTradeCentre_ItemInfo, TamrielTradeCentrePrice, LibEsoHubPrices, RequestOpenUnsafeURL = nil, nil, nil, nil
+    GetCVar = oldCVar
+    Game.bags[BAG_BACKPACK] = oldBag
+end
+
 -- "Show" has what the category can be filtered by ---------------------------------------------------------
 Open()
 Answer()

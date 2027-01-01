@@ -410,6 +410,7 @@ local function SetUpResults()
             if Store.CanBuy(item) then AddMenuItem("Buy", function() Browse.Buy(item) end) end
             Store.AddPreviewToMenu(item)
             AddMenuItem("Search for this item", function() Browse.SearchForItem(item) end)
+            Store.AddSitesToMenu(item)
             AddMenuItem("Link in chat", function() Widgets.LinkInChat(item.link) end)
             ShowMenu(row)
         end,
@@ -432,6 +433,7 @@ function Browse.AddItemToMenu(item)
         Store.ShowPage("browse")
         Browse.SearchForItem(item)
     end)
+    Store.AddSitesToMenu(item)
     AddMenuItem("Link in chat", function() Widgets.LinkInChat(item.link) end)
 end
 

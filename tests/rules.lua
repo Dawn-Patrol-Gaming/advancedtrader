@@ -236,6 +236,10 @@ return { name = "AdvancedTrader", tests = {
             function(d) return d.item .. ": " .. tostring(d.error) end)
     end, look = "The item comes back by mail" },
     { id = "G3", what = "\"See what others ask for it\"", Check = function(session) if session:First("search for item") then return true end end },
+    { id = "G4", what = "An item's pages on TTC and ESO-Hub, from the menu", Check = function(session)
+        return Seen(session, "site opened", { function(d) return d.site == "TTC: current listings" end,
+            function(d) return d.site == "TTC: price history" end, function(d) return d.site:find("ESO-Hub", 1, true) ~= nil end })
+    end, look = "The browser shows the right item on all three" },
 
     -- Trader
     { id = "H1", what = "Straight to the Buy page at a trader", Check = function(session)

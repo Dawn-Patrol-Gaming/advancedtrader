@@ -212,6 +212,7 @@ local function WatchBrowse()
     end })
     log:Watch(Browse, "ShowMore", { After = function() log:Count("show more", "", {}) end })
     log:Watch(Browse, "SearchForItem", { After = function(_, item) log:Count("search for item", page, { item = item.name, page = page }) end })
+    log:Watch(Store, "OpenSite", { After = function(_, site) log:Count("site opened", site.name, { site = site.name, page = page }) end })
     log:Watch(Browse, "SetSearch", { After = function(_, search)
         for _, entry in ipairs(Store.GetSavedSearches()) do
             if entry == search then
